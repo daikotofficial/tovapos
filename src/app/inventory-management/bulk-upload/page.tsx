@@ -21,7 +21,7 @@ import {
 import { toast } from 'sonner';
 
 export default function BulkInventoryUploadPage() {
-  const { inventory, upsertInventoryItem } = usePosStore();
+  const { inventory, settings, hasPermission, updateSettings, upsertInventoryItem } = usePosStore();
   const [rows, setRows] = useState<
     Array<{ row: BulkProductRow; item?: ReturnType<typeof rowToInventoryItem>; error?: string }>
   >([]);
@@ -85,24 +85,62 @@ export default function BulkInventoryUploadPage() {
     setResult(null);
     let added = 0;
     let failed = 0;
-    const importedEntries = [...rows];
-    for (let index = 0; index < validRows.length; index += 1) {
-      const entry = validRows[index];
-      try {
-        await upsertInventoryItem(entry.item!);
-        added += 1;
-      } catch (error) {
-        failed += 1;
-        const failedEntry = importedEntries.find(
-          (candidate) => candidate.row.rowNumber === entry.row.rowNumber
-        );
-        if (failedEntry)
-          failedEntry.error =
-            error instanceof Error
-              ? `Row ${entry.row.rowNumber}: ${error.message}`
-              : `Row ${entry.row.rowNumber}: Import failed.`;
+    const categoryKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+    const categoryByKey = new Map(
+      (settings.productCategories ?? []).map((category) => [categoryKey(category), category])
+    );
+    const categoriesToAdd = new Map<string, string>();
+    const entriesToImport = validRows.map((entry) => {
+      const category = entry.item!.category.trim().replace(/\s+/g, ' ');
+      const key = categoryKey(category);
+      const canonical = categoryByKey.get(key) ?? category;
+      if (!categoryByKey.has(key)) {
+        categoryByKey.set(key, canonical);
+        categoriesToAdd.set(key, canonical);
       }
-      setProgress(Math.round(((index + 1) / validRows.length) * 100));
+      return { ...entry, item: { ...entry.item!, category: canonical } };
+    });
+    const importedEntries = [...rows];
+    try {
+      if (categoriesToAdd.size > 0) {
+        if (!hasPermission('categories') && !hasPermission('settings')) {
+          throw new Error(
+            'You can only use existing categories. Category permission is required to create new categories during bulk upload.'
+          );
+        }
+        const nextCategories = Array.from(categoryByKey.values()).sort((a, b) =>
+          a.localeCompare(b)
+        );
+        await updateSettings({ ...settings, productCategories: nextCategories });
+      }
+      for (let index = 0; index < entriesToImport.length; index += 1) {
+        const entry = entriesToImport[index];
+        try {
+          await upsertInventoryItem(entry.item!);
+          added += 1;
+        } catch (error) {
+          failed += 1;
+          const failedEntry = importedEntries.find(
+            (candidate) => candidate.row.rowNumber === entry.row.rowNumber
+          );
+          if (failedEntry)
+            failedEntry.error =
+              error instanceof Error
+                ? `Row ${entry.row.rowNumber}: ${error.message}`
+                : `Row ${entry.row.rowNumber}: Import failed.`;
+        }
+        setProgress(Math.round(((index + 1) / entriesToImport.length) * 100));
+      }
+    } catch (error) {
+      setRows(
+        importedEntries.map((entry) => ({
+          ...entry,
+          error: error instanceof Error ? error.message : 'Unable to prepare categories.',
+        }))
+      );
+      setBusy(false);
+      toast.error(error instanceof Error ? error.message : 'Unable to prepare categories.');
+      return;
     }
     setRows(importedEntries);
     setResult({ added, failed });
@@ -151,7 +189,8 @@ export default function BulkInventoryUploadPage() {
               <div className="rounded-lg border border-border bg-background p-3">
                 <p className="text-xs font-bold text-foreground">2. Complete</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Keep the headers unchanged. Required fields have *.
+                  Keep the headers unchanged. Required fields have *. Existing categories are
+                  matched automatically; new categories are created once before import.
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-background p-3">

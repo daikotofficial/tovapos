@@ -1753,15 +1753,22 @@ export async function PUT(request: NextRequest) {
       storeName === 'settings' &&
       !auth.user.permissions.includes('settings') &&
       auth.user.permissions.includes('expense-heads');
+    const categoriesOnly =
+      storeName === 'settings' &&
+      !auth.user.permissions.includes('settings') &&
+      auth.user.permissions.includes('categories');
     // Every authenticated user may update their own profile name. This is
     // deliberately limited to a single self-profile request; role,
     // permissions, status, and password changes remain protected below.
-    if (permission && !selfProfileRequest && !expenseHeadsOnly) {
+    if (permission && !selfProfileRequest && !expenseHeadsOnly && !categoriesOnly) {
       assertWritePermission(auth, permission);
       await assertTenantPlanPermission(auth.tenantId, permission);
     }
     if (expenseHeadsOnly) {
       await assertTenantPlanPermission(auth.tenantId, 'expense-heads');
+    }
+    if (categoriesOnly) {
+      await assertTenantPlanPermission(auth.tenantId, 'categories');
     }
 
     if (storeName === 'inputVat') {
@@ -2152,6 +2159,43 @@ export async function PUT(request: NextRequest) {
             ...(currentSettings ?? {}),
             id: 'settings',
             expenseCategories,
+            updatedAt: record.updatedAt,
+          }));
+        }
+        if (categoriesOnly) {
+          const preservedExpenseCategories = records[0]?.expenseCategories;
+          let productCategories: string[] | undefined;
+          for (const record of records) {
+            const categories = record.productCategories;
+            const cleanedCategories = Array.isArray(categories)
+              ? categories.map((category) =>
+                  typeof category === 'string' ? category.trim().replace(/\s+/g, ' ') : ''
+                )
+              : [];
+            const normalizedCategories = cleanedCategories.map((category) =>
+              category.toLowerCase()
+            );
+            if (
+              !Array.isArray(categories) ||
+              categories.length > 200 ||
+              cleanedCategories.some((category) => category.length < 1 || category.length > 80) ||
+              new Set(normalizedCategories).size !== normalizedCategories.length
+            ) {
+              throw new HttpError(
+                403,
+                'This account can only manage valid product categories.',
+                'CATEGORY_PERMISSION_REQUIRED'
+              );
+            }
+            productCategories = cleanedCategories;
+          }
+          records = records.map((record) => ({
+            ...(currentSettings ?? {}),
+            id: 'settings',
+            productCategories,
+            ...(expenseHeadsOnly && preservedExpenseCategories
+              ? { expenseCategories: preservedExpenseCategories }
+              : {}),
             updatedAt: record.updatedAt,
           }));
         }

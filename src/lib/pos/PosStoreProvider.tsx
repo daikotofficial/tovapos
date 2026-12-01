@@ -1578,22 +1578,39 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     async (nextSettings: BusinessSettings) => {
       const canManageSettings = hasPermission('settings');
       const canManageExpenseHeads = hasPermission('expense-heads');
-      if (!canManageSettings && !canManageExpenseHeads) {
+      const canManageCategories = hasPermission('categories');
+      if (!canManageSettings && !canManageExpenseHeads && !canManageCategories) {
         throw new Error('Your role is not allowed to change business settings.');
       }
       const saved = {
         ...(canManageSettings ? nextSettings : settings),
         ...(canManageSettings ? {} : { expenseCategories: nextSettings.expenseCategories }),
+        ...(canManageSettings || !canManageCategories
+          ? {}
+          : { productCategories: nextSettings.productCategories }),
         id: 'settings' as const,
         updatedAt: new Date().toISOString(),
       };
       const apiPayload = canManageSettings
         ? saved
-        : {
-            id: saved.id,
-            expenseCategories: saved.expenseCategories,
-            updatedAt: saved.updatedAt,
-          };
+        : canManageCategories && canManageExpenseHeads
+          ? {
+              id: saved.id,
+              productCategories: saved.productCategories,
+              expenseCategories: saved.expenseCategories,
+              updatedAt: saved.updatedAt,
+            }
+          : canManageCategories
+            ? {
+                id: saved.id,
+                productCategories: saved.productCategories,
+                updatedAt: saved.updatedAt,
+              }
+            : {
+                id: saved.id,
+                expenseCategories: saved.expenseCategories,
+                updatedAt: saved.updatedAt,
+              };
       const queueItem = createSyncQueueItem({
         entity: 'settings',
         entityId: saved.id,
