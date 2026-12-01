@@ -126,6 +126,7 @@ export default function AppLayout({ children, title, subtitle }: AppLayoutProps)
             <Suspense fallback={<div className="h-screen w-full bg-card" />}>
               <Sidebar
                 collapsed={false}
+                mobile
                 onToggle={() => setMobileMenuOpen(false)}
                 onNavigate={() => setMobileMenuOpen(false)}
               />

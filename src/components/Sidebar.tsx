@@ -330,9 +330,10 @@ interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
   onNavigate?: () => void;
+  mobile?: boolean;
 }
 
-export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProps) {
+export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = false }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -376,7 +377,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
   return (
     <aside
       className="relative flex h-screen min-h-0 flex-col border-r border-border bg-card/90 shadow-sidebar backdrop-blur-xl transition-all duration-300 ease-smooth"
-      style={{ width: collapsed ? 76 : 272 }}
+      style={{ width: collapsed ? 76 : mobile ? '100%' : 272 }}
     >
       {/* Logo */}
       <div
