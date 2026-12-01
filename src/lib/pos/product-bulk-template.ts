@@ -5,35 +5,12 @@ export const BULK_PRODUCT_COLUMNS = [
   { key: 'name', label: 'Product Name *', required: true },
   { key: 'genericName', label: 'Brand / Description *', required: true },
   { key: 'sku', label: 'SKU / Barcode / QR Code *', required: true },
-  { key: 'barcode', label: 'Barcode', required: false },
   { key: 'category', label: 'Category *', required: true },
-  { key: 'batchLot', label: 'Batch / Lot', required: false },
   { key: 'currentQty', label: 'Current Qty *', required: true },
   { key: 'reorderLevel', label: 'Reorder Level *', required: true },
-  { key: 'maxStock', label: 'Max Stock Capacity', required: false },
   { key: 'unitCost', label: 'Unit Cost *', required: true },
   { key: 'sellingPrice', label: 'Selling Price *', required: true },
   { key: 'expiryDate', label: 'Expiry Date', required: false },
-  { key: 'manufactureDate', label: 'Manufacture Date', required: false },
-  { key: 'supplier', label: 'Supplier', required: false },
-  { key: 'supplierPhone', label: 'Supplier Phone', required: false },
-  { key: 'supplierInvoiceNumber', label: 'Invoice Number', required: false },
-  { key: 'unitOfMeasurement', label: 'Unit of Measurement', required: false },
-  { key: 'productStatus', label: 'Product Status', required: false },
-  { key: 'requiresApproval', label: 'Requires Approval', required: false },
-  { key: 'isControlled', label: 'Controlled Product', required: false },
-  { key: 'discountType', label: 'Discount Type', required: false },
-  { key: 'discountValue', label: 'Discount Value', required: false },
-  { key: 'taxApplicable', label: 'Tax Applicable', required: false },
-  { key: 'taxId', label: 'Tax ID', required: false },
-  { key: 'taxRate', label: 'Tax Rate (%)', required: false },
-  { key: 'taxMode', label: 'VAT Pricing Mode', required: false },
-  { key: 'packPricingEnabled', label: 'Pack / Carton Pricing Enabled', required: false },
-  { key: 'packPrice', label: 'Pack / Carton Price', required: false },
-  { key: 'packQuantity', label: 'Pieces per Pack / Carton', required: false },
-  { key: 'packUnit', label: 'Pack / Carton Unit', required: false },
-  { key: 'location', label: 'Location', required: false },
-  { key: 'lastRestocked', label: 'Last Restocked', required: false },
 ] as const;
 
 type BulkKey = (typeof BULK_PRODUCT_COLUMNS)[number]['key'];
@@ -70,19 +47,16 @@ function dateValue(value: string, label: string, rowNumber: number, fallback = '
   return normalized;
 }
 
-function booleanValue(value: string, label: string, rowNumber: number, fallback = false): boolean {
-  const normalized = text(value).toLowerCase();
-  if (!normalized) return fallback;
-  if (['yes', 'true', '1'].includes(normalized)) return true;
-  if (['no', 'false', '0'].includes(normalized)) return false;
-  throw new Error(`Row ${rowNumber}: ${label} must be Yes or No.`);
-}
-
 export function validateBulkHeaders(headers: string[]): string[] {
   const expected = BULK_PRODUCT_COLUMNS.map((column) => column.label);
   const normalized = headers.map((header) => header.trim().toLowerCase());
   const missing = expected.filter((header) => !normalized.includes(header.toLowerCase()));
   if (missing.length) return [`Missing column(s): ${missing.join(', ')}`];
+  const allowed = new Set(expected.map((header) => header.toLowerCase()));
+  const unexpected = headers.filter(
+    (header) => header.trim() && !allowed.has(header.trim().toLowerCase())
+  );
+  if (unexpected.length) return [`Unexpected column(s): ${unexpected.join(', ')}`];
   return [];
 }
 
@@ -100,41 +74,12 @@ export function rowToInventoryItem(
   const name = text(row.name);
   const genericName = text(row.genericName);
   const sku = text(row.sku);
-  const barcode = text(row.barcode) || sku;
+  const barcode = sku;
   const currentQty = numberValue(text(row.currentQty), 'Current Qty', rowNumber, 1);
   const reorderLevel = numberValue(text(row.reorderLevel), 'Reorder Level', rowNumber, 1);
   const unitCost = numberValue(text(row.unitCost), 'Unit Cost', rowNumber, 0.01);
   const sellingPrice = numberValue(text(row.sellingPrice), 'Selling Price', rowNumber, 0.01);
   const expiryDate = dateValue(text(row.expiryDate), 'Expiry Date', rowNumber, '2099-12-31');
-  const manufactureDate = dateValue(text(row.manufactureDate), 'Manufacture Date', rowNumber);
-  const productStatus = text(row.productStatus).toLowerCase() || 'active';
-  const discountType = text(row.discountType).toLowerCase() || 'none';
-  const taxMode = text(row.taxMode).toLowerCase() || 'exclusive';
-  const packUnit = text(row.packUnit).toLowerCase() === 'carton' ? 'carton' : 'pack';
-  if (!['active', 'inactive'].includes(productStatus))
-    throw new Error(`Row ${rowNumber}: Product Status must be Active or Inactive.`);
-  if (!['none', 'percentage', 'fixed'].includes(discountType))
-    throw new Error(`Row ${rowNumber}: Discount Type must be None, Percentage, or Fixed.`);
-  if (!['inclusive', 'exclusive'].includes(taxMode))
-    throw new Error(`Row ${rowNumber}: VAT Pricing Mode must be Inclusive or Exclusive.`);
-  const discountValue = numberValue(text(row.discountValue || '0'), 'Discount Value', rowNumber);
-  if (discountType === 'percentage' && discountValue > 100)
-    throw new Error(`Row ${rowNumber}: percentage discount cannot exceed 100.`);
-  const taxRate = numberValue(text(row.taxRate || '0'), 'Tax Rate', rowNumber);
-  if (taxRate > 100) throw new Error(`Row ${rowNumber}: Tax Rate cannot exceed 100.`);
-  const packPricingEnabled = booleanValue(
-    text(row.packPricingEnabled),
-    'Pack / Carton Pricing Enabled',
-    rowNumber
-  );
-  const packPrice = packPricingEnabled
-    ? numberValue(text(row.packPrice), 'Pack / Carton Price', rowNumber, 0.01)
-    : 0;
-  const packQuantity = packPricingEnabled
-    ? numberValue(text(row.packQuantity), 'Pieces per Pack / Carton', rowNumber, 1)
-    : 0;
-  if (packPricingEnabled && !Number.isInteger(packQuantity))
-    throw new Error(`Row ${rowNumber}: Pieces per Pack / Carton must be a whole number.`);
   const skuKey = `sku:${sku.toLowerCase()}`;
   const barcodeKey = `barcode:${barcode.toLowerCase()}`;
   if (existingIds.has(skuKey) || existingIds.has(barcodeKey))
@@ -152,11 +97,11 @@ export function rowToInventoryItem(
     sku,
     barcode,
     category: text(row.category) || 'General',
-    batchLot: text(row.batchLot) || 'N/A',
+    batchLot: 'N/A',
     currentQty,
     reorderLevel,
     maxStock: numberValue(
-      text(row.maxStock || String(Math.max(currentQty, reorderLevel))),
+      String(Math.max(currentQty, reorderLevel)),
       'Max Stock Capacity',
       rowNumber,
       1
@@ -165,33 +110,20 @@ export function rowToInventoryItem(
     sellingPrice,
     profitMargin: computeProfitMargin(unitCost, sellingPrice),
     expiryDate,
-    manufactureDate,
-    supplier: text(row.supplier) || 'Unassigned',
-    supplierPhone: text(row.supplierPhone) || undefined,
-    supplierInvoiceNumber: text(row.supplierInvoiceNumber) || undefined,
-    unitOfMeasurement: text(row.unitOfMeasurement) || 'unit',
-    productStatus: productStatus as 'active' | 'inactive',
-    requiresApproval: booleanValue(text(row.requiresApproval), 'Requires Approval', rowNumber),
-    isControlled: booleanValue(text(row.isControlled), 'Controlled Product', rowNumber),
-    discountType: discountType as 'none' | 'percentage' | 'fixed',
-    discountValue,
-    taxApplicable:
-      booleanValue(text(row.taxApplicable), 'Tax Applicable', rowNumber, taxRate > 0) ||
-      taxRate > 0,
-    taxId: text(row.taxId) || undefined,
-    taxRate,
-    taxMode: taxMode as 'inclusive' | 'exclusive',
-    packPricingEnabled,
-    packPrice: packPricingEnabled ? packPrice : undefined,
-    packQuantity: packPricingEnabled ? packQuantity : undefined,
-    packUnit,
-    location: text(row.location),
-    lastRestocked: dateValue(
-      text(row.lastRestocked),
-      'Last Restocked',
-      rowNumber,
-      new Date().toISOString().slice(0, 10)
-    ),
+    manufactureDate: '',
+    supplier: 'Unassigned',
+    unitOfMeasurement: 'unit',
+    productStatus: 'active',
+    requiresApproval: false,
+    isControlled: false,
+    discountType: 'none',
+    discountValue: 0,
+    taxApplicable: false,
+    taxRate: 0,
+    taxMode: 'exclusive',
+    packPricingEnabled: false,
+    location: '',
+    lastRestocked: new Date().toISOString().slice(0, 10),
     stockStatus,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -328,35 +260,12 @@ export function createBulkProductTemplate(): Blob {
     'Sample Product',
     'Sample Brand / 500g',
     'SAMPLE-001',
-    '893000000001',
     'General',
-    'BATCH-001',
     25,
     5,
-    100,
     1000,
     1500,
     '2027-12-31',
-    '2026-01-01',
-    'Sample Supplier',
-    '',
-    '',
-    'unit',
-    'active',
-    'No',
-    'No',
-    'none',
-    0,
-    'No',
-    '',
-    0,
-    'exclusive',
-    'No',
-    '',
-    '',
-    'pack',
-    'Main Store',
-    new Date().toISOString().slice(0, 10),
   ];
   const instructions = [
     ['TOVAPOS Bulk Product Upload', ''],
@@ -365,13 +274,13 @@ export function createBulkProductTemplate(): Blob {
       'Complete the Product Upload sheet, keep the header names unchanged, save as .xlsx, then upload it in TOVAPOS.',
     ],
     [
-      'Required columns',
-      'Product Name, Brand / Description, SKU / Barcode / QR Code, Current Qty, Reorder Level, Unit Cost, Selling Price. Required columns are marked with *.',
+      'Columns',
+      'Only the product fields used by the add-product form are included. Required columns are marked with *; Expiry Date is optional.',
     ],
     ['Dates', 'Use YYYY-MM-DD, for example 2027-12-31.'],
     [
-      'Booleans',
-      'Use Yes or No for Requires Approval, Controlled Product, Tax Applicable, and Pack / Carton Pricing Enabled.',
+      'Category',
+      'Category is required because it is required by the normal Add Product form. Use an existing category name.',
     ],
     ['Duplicates', 'SKU and Barcode must be unique in the upload and in your existing inventory.'],
     [
@@ -380,12 +289,11 @@ export function createBulkProductTemplate(): Blob {
     ],
   ];
   const lists = [
-    ['Allowed values', 'Values'],
-    ['Product Status', 'active, inactive'],
-    ['Discount Type', 'none, percentage, fixed'],
-    ['VAT Pricing Mode', 'exclusive, inclusive'],
-    ['Pack / Carton Unit', 'pack, carton'],
-    ['Boolean fields', 'Yes, No'],
+    ['Field', 'Format / example'],
+    ['Required fields', 'Columns marked with * must not be blank'],
+    ['Expiry Date', 'Optional; YYYY-MM-DD, for example 2027-12-31'],
+    ['Numbers', 'Use numbers only; do not include currency symbols'],
+    ['SKU / code', 'Must be unique in this upload and existing inventory'],
   ];
   return zipStore([
     [
