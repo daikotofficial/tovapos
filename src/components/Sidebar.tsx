@@ -315,6 +315,17 @@ const groups = [
   'Admin',
 ];
 
+function groupForPath(pathname: string, businessMode: string): string {
+  if (pathname === '/reports' || pathname === '/hospitality-reports') return 'Insights';
+  const activeItem = navItems.find((item) => {
+    if (item.id === 'nav-customers' && businessMode === 'hospitality') {
+      return pathname === '/guests';
+    }
+    return pathname === item.href;
+  });
+  return activeItem?.group ?? 'Sales';
+}
+
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
@@ -349,8 +360,8 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
     }
     return true;
   });
-  const [openGroup, setOpenGroup] = useState<string | null>(
-    pathname === '/reports' || pathname === '/hospitality-reports' ? 'Insights' : 'Sales'
+  const [openGroup, setOpenGroup] = useState<string | null>(() =>
+    groupForPath(pathname, activeBusinessMode)
   );
   const activeReport = searchParams.get('view') ?? 'overview';
   const lowStockCount = inventory.filter(
@@ -365,7 +376,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
   return (
     <aside
       className="relative flex h-screen min-h-0 flex-col border-r border-border bg-card/90 shadow-sidebar backdrop-blur-xl transition-all duration-300 ease-smooth"
-      style={{ width: collapsed ? 64 : 248 }}
+      style={{ width: collapsed ? 76 : 272 }}
     >
       {/* Logo */}
       <div
@@ -417,7 +428,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                 <button
                   type="button"
                   onClick={() => setOpenGroup((current) => (current === group ? null : group))}
-                  className="flex w-full items-center justify-between px-4 pt-3 pb-1 text-left text-[10px] font-600 uppercase text-muted-foreground/70 hover:text-foreground"
+                  className="flex w-full items-center justify-between px-4 pt-3 pb-1 text-left text-[11px] font-600 uppercase tracking-wide text-muted-foreground/70 hover:text-foreground"
                   aria-expanded={groupOpen}
                 >
                   <span>{group}</span>
@@ -530,7 +541,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                       >
                         <Icon size={18} className="shrink-0" />
                         {!collapsed && (
-                          <span className="text-sm flex-1 truncate">{displayLabel}</span>
+                          <span className="text-[15px] flex-1 truncate">{displayLabel}</span>
                         )}
                         {!collapsed && badge > 0 && (
                           <span
