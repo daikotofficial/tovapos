@@ -29,7 +29,7 @@ export default function ListPagination({
             type="button"
             onClick={() => onPageChange(Math.max(1, page - 1))}
             disabled={page === 1}
-            className="rounded px-2 py-1 text-xs disabled:opacity-40"
+            className="ui-button ui-button-quiet min-h-8 px-2 py-1 text-xs disabled:opacity-40"
           >
             Previous
           </button>
@@ -40,7 +40,7 @@ export default function ListPagination({
             type="button"
             onClick={() => onPageChange(Math.min(totalPages, page + 1))}
             disabled={page === totalPages}
-            className="rounded px-2 py-1 text-xs disabled:opacity-40"
+            className="ui-button ui-button-quiet min-h-8 px-2 py-1 text-xs disabled:opacity-40"
           >
             Next
           </button>

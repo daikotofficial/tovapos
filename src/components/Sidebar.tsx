@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  AlertTriangle,
   TrendingUp,
   Users,
   UserCircle,
@@ -71,7 +70,7 @@ const navItems: NavItem[] = [
     label: 'POS / Sales',
     href: '/sales',
     icon: ShoppingCart,
-    group: 'Operations',
+    group: 'Sales',
     permission: 'checkout',
     order: 1,
   },
@@ -80,7 +79,7 @@ const navItems: NavItem[] = [
     label: 'My Sales History',
     href: '/my-sales-history',
     icon: History,
-    group: 'Operations',
+    group: 'Sales',
     permission: 'checkout',
     order: 2,
   },
@@ -89,7 +88,7 @@ const navItems: NavItem[] = [
     label: 'Refunds & Returns',
     href: '/refunds',
     icon: RotateCcw,
-    group: 'Operations',
+    group: 'Sales',
     permission: 'refunds',
     order: 3,
   },
@@ -100,7 +99,7 @@ const navItems: NavItem[] = [
     icon: Package,
     badge: 4,
     badgeColor: 'bg-warning text-white',
-    group: 'Operations',
+    group: 'Inventory',
     permission: 'inventory',
     order: 2,
   },
@@ -109,7 +108,7 @@ const navItems: NavItem[] = [
     label: 'Barcode Management',
     href: '/barcode-management',
     icon: Barcode,
-    group: 'Operations',
+    group: 'Inventory',
     permission: 'inventory',
     order: 2.5,
   },
@@ -118,7 +117,7 @@ const navItems: NavItem[] = [
     label: 'Stock Management',
     href: '/stock-management',
     icon: Boxes,
-    group: 'Operations',
+    group: 'Inventory',
     permission: ['add-product', 'adjust-stock'],
     order: 3,
   },
@@ -127,7 +126,7 @@ const navItems: NavItem[] = [
     label: 'Inventory House',
     href: '/warehouse',
     icon: Warehouse,
-    group: 'Operations',
+    group: 'Inventory',
     permission: 'warehouse-view',
     order: 3.5,
   },
@@ -136,7 +135,7 @@ const navItems: NavItem[] = [
     label: 'Reservations',
     href: '/reservations',
     icon: CalendarCheck,
-    group: 'Operations',
+    group: 'Hospitality',
     permission: 'dashboard',
     order: 4,
   },
@@ -145,7 +144,7 @@ const navItems: NavItem[] = [
     label: 'Rooms & Services',
     href: '/rooms-services',
     icon: BedDouble,
-    group: 'Operations',
+    group: 'Hospitality',
     permission: 'dashboard',
     order: 5,
   },
@@ -154,7 +153,7 @@ const navItems: NavItem[] = [
     label: 'Categories',
     href: '/categories',
     icon: Tags,
-    group: 'Operations',
+    group: 'Inventory',
     permission: 'categories',
     order: 3,
   },
@@ -305,7 +304,16 @@ const reportItems: ReportNavItem[] = [
   { id: 'report-audit', label: 'Audit', href: '/reports?view=audit' },
 ];
 
-const groups = ['Dashboard', 'Operations', 'Relationships', 'Money', 'Insights', 'Admin'];
+const groups = [
+  'Dashboard',
+  'Sales',
+  'Inventory',
+  'Hospitality',
+  'Relationships',
+  'Money',
+  'Insights',
+  'Admin',
+];
 
 interface SidebarProps {
   collapsed: boolean;
@@ -341,7 +349,9 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
     }
     return true;
   });
-  const [reportsOpen, setReportsOpen] = useState(pathname === '/reports');
+  const [openGroup, setOpenGroup] = useState<string | null>(
+    pathname === '/reports' || pathname === '/hospitality-reports' ? 'Insights' : 'Sales'
+  );
   const activeReport = searchParams.get('view') ?? 'overview';
   const lowStockCount = inventory.filter(
     (item) =>
@@ -400,18 +410,30 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
             activeBusinessMode === 'hospitality' &&
             hasViewPermission('reports');
           if (items.length === 0 && !showReports && !showHospitalityReports) return null;
+          const groupOpen = group === 'Dashboard' || collapsed || openGroup === group;
           return (
             <div key={`group-${group}`} className="mb-1">
-              {!collapsed && (
-                <p className="px-4 pt-3 pb-1 text-[10px] font-600 uppercase text-muted-foreground/70">
-                  {group}
-                </p>
+              {!collapsed && group !== 'Dashboard' && (
+                <button
+                  type="button"
+                  onClick={() => setOpenGroup((current) => (current === group ? null : group))}
+                  className="flex w-full items-center justify-between px-4 pt-3 pb-1 text-left text-[10px] font-600 uppercase text-muted-foreground/70 hover:text-foreground"
+                  aria-expanded={groupOpen}
+                >
+                  <span>{group}</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${groupOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
               )}
               {showReports && (
                 <div className="relative group px-2">
                   <button
                     type="button"
-                    onClick={() => setReportsOpen((open) => !open)}
+                    onClick={() =>
+                      setOpenGroup((current) => (current === 'Insights' ? null : 'Insights'))
+                    }
                     className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors duration-150 ${
                       pathname === '/reports'
                         ? 'bg-primary/10 font-semibold text-primary'
@@ -423,7 +445,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                     {!collapsed && (
                       <ChevronDown
                         size={14}
-                        className={`transition-transform ${reportsOpen ? 'rotate-180' : ''}`}
+                        className={`transition-transform ${groupOpen ? 'rotate-180' : ''}`}
                       />
                     )}
                   </button>
@@ -434,7 +456,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                       </div>
                     </div>
                   )}
-                  {!collapsed && reportsOpen && (
+                  {!collapsed && groupOpen && (
                     <div className="ml-6 mt-1 space-y-1 border-l border-border pl-2">
                       {reportItems
                         .filter(
@@ -462,7 +484,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                   )}
                 </div>
               )}
-              {showHospitalityReports && (
+              {showHospitalityReports && groupOpen && (
                 <Link
                   href="/hospitality-reports"
                   onClick={onNavigate}
@@ -473,75 +495,76 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }: SidebarProp
                 </Link>
               )}
 
-              {items.map((item) => {
-                const Icon = item.icon;
-                const destination =
-                  activeBusinessMode === 'hospitality' && item.id === 'nav-customers'
-                    ? '/guests'
-                    : item.href;
-                const isActive = pathname === destination;
-                const displayLabel =
-                  activeBusinessMode === 'hospitality'
-                    ? item.id === 'nav-customers'
-                      ? 'Guests'
-                      : item.id === 'nav-credit-sales'
-                        ? 'Unpaid Bookings'
-                        : item.id === 'nav-expenses'
-                          ? 'Hospitality Expenses'
-                          : item.id === 'nav-expense-heads'
-                            ? 'Hospitality Expense Heads'
-                            : item.label
-                    : item.label;
-                const badge = item.id === 'nav-inventory' ? lowStockCount : (item.badge ?? 0);
-                const badgeColor = item.badgeColor ?? 'bg-warning text-white';
-                return (
-                  <div key={item.id} className="relative group px-2">
-                    <Link
-                      href={destination}
-                      onClick={onNavigate}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-md transition-all duration-150 ${
-                        isActive
-                          ? 'bg-primary/10 text-primary font-semibold'
-                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                      } ${collapsed ? 'justify-center px-2' : ''}`}
-                    >
-                      <Icon size={18} className="shrink-0" />
-                      {!collapsed && (
-                        <span className="text-sm flex-1 truncate">{displayLabel}</span>
+              {groupOpen &&
+                items.map((item) => {
+                  const Icon = item.icon;
+                  const destination =
+                    activeBusinessMode === 'hospitality' && item.id === 'nav-customers'
+                      ? '/guests'
+                      : item.href;
+                  const isActive = pathname === destination;
+                  const displayLabel =
+                    activeBusinessMode === 'hospitality'
+                      ? item.id === 'nav-customers'
+                        ? 'Guests'
+                        : item.id === 'nav-credit-sales'
+                          ? 'Unpaid Bookings'
+                          : item.id === 'nav-expenses'
+                            ? 'Hospitality Expenses'
+                            : item.id === 'nav-expense-heads'
+                              ? 'Hospitality Expense Heads'
+                              : item.label
+                      : item.label;
+                  const badge = item.id === 'nav-inventory' ? lowStockCount : (item.badge ?? 0);
+                  const badgeColor = item.badgeColor ?? 'bg-warning text-white';
+                  return (
+                    <div key={item.id} className="relative group px-2">
+                      <Link
+                        href={destination}
+                        onClick={onNavigate}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-md transition-all duration-150 ${
+                          isActive
+                            ? 'bg-primary/10 text-primary font-semibold'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                        } ${collapsed ? 'justify-center px-2' : ''}`}
+                      >
+                        <Icon size={18} className="shrink-0" />
+                        {!collapsed && (
+                          <span className="text-sm flex-1 truncate">{displayLabel}</span>
+                        )}
+                        {!collapsed && badge > 0 && (
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${badgeColor}`}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                      </Link>
+                      {/* Tooltip for collapsed */}
+                      {collapsed && (
+                        <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2 z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                          <div className="bg-foreground text-background text-xs font-medium px-2 py-1.5 rounded-md whitespace-nowrap shadow-modal flex items-center gap-2">
+                            {displayLabel}
+                            {badge > 0 && (
+                              <span
+                                className={`text-[9px] font-semibold px-1 py-0.5 rounded-full ${badgeColor}`}
+                              >
+                                {badge}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       )}
-                      {!collapsed && badge > 0 && (
+                      {collapsed && badge > 0 && (
                         <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${badgeColor}`}
+                          className={`absolute top-1 right-1 text-[8px] font-bold w-4 h-4 flex items-center justify-center rounded-full ${badgeColor}`}
                         >
                           {badge}
                         </span>
                       )}
-                    </Link>
-                    {/* Tooltip for collapsed */}
-                    {collapsed && (
-                      <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2 z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-                        <div className="bg-foreground text-background text-xs font-medium px-2 py-1.5 rounded-md whitespace-nowrap shadow-modal flex items-center gap-2">
-                          {displayLabel}
-                          {badge > 0 && (
-                            <span
-                              className={`text-[9px] font-semibold px-1 py-0.5 rounded-full ${badgeColor}`}
-                            >
-                              {badge}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    {collapsed && badge > 0 && (
-                      <span
-                        className={`absolute top-1 right-1 text-[8px] font-bold w-4 h-4 flex items-center justify-center rounded-full ${badgeColor}`}
-                      >
-                        {badge}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+                    </div>
+                  );
+                })}
             </div>
           );
         })}

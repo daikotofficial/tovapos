@@ -380,6 +380,56 @@
 }
 
 @layer components {
+  .ui-button {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.625rem;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
+  }
+
+  .ui-button:focus-visible,
+  .ui-control:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  .ui-button-primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
+  }
+
+  .ui-button-primary:hover { background: color-mix(in srgb, var(--primary) 88%, #000); }
+  .ui-button-secondary { background: var(--secondary); color: var(--secondary-foreground); }
+  .ui-button-secondary:hover { background: var(--muted); }
+  .ui-button-quiet { border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
+  .ui-button-quiet:hover { background: var(--muted); }
+  .ui-button-danger { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
+  .ui-button-danger:hover { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+  .ui-button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+  .ui-control {
+    min-height: 2.5rem;
+    border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+    border-radius: 0.625rem;
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 1px 1px rgb(15 23 42 / 0.02);
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .ui-control:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 13%, transparent); }
+  .ui-filter-bar { border: 1px solid var(--border); border-radius: 0.75rem; background: var(--card); box-shadow: var(--pos-card-shadow); }
+  .ui-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--card); box-shadow: var(--pos-card-shadow); }
+
   /* Shared workspace surface: calm contrast, restrained depth, and consistent
      hierarchy across every authenticated screen. */
   .pos-app-shell {

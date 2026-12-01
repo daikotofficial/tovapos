@@ -47,7 +47,7 @@ export default function NiceSelect<T extends string = string>({
           }
           setOpen((current) => !current);
         }}
-        className="flex min-h-10 w-full min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm font-semibold text-foreground shadow-sm transition-colors hover:border-primary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+        className="ui-control flex w-full min-w-0 items-center justify-between gap-3 px-3 py-2 text-left text-sm font-semibold"
         aria-haspopup="listbox"
         aria-expanded={open}
       >

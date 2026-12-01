@@ -147,6 +147,9 @@ export async function finalizePaystackPayment(
 ): Promise<{ tenantId: string; expiresAt: string; alreadyProcessed: boolean }> {
   if (data.status !== 'success')
     throw new HttpError(400, 'Paystack payment was not successful.', 'PAYMENT_NOT_SUCCESSFUL');
+  if (!Number.isSafeInteger(Number(data.amount)) || Number(data.amount) <= 0) {
+    throw new HttpError(400, 'The verified payment amount is invalid.', 'PAYMENT_MISMATCH');
+  }
   await ensureSecuritySchema();
   const client = await getPosPool().connect();
   try {
@@ -158,6 +161,13 @@ export async function finalizePaystackPayment(
     const row = transaction.rows[0];
     if (!row)
       throw new HttpError(404, 'Payment transaction was not found.', 'TRANSACTION_NOT_FOUND');
+    if (!['initialized', 'success'].includes(String(row.status))) {
+      throw new HttpError(
+        409,
+        'This payment transaction is no longer payable.',
+        'PAYMENT_CONFLICT'
+      );
+    }
     if (
       String(data.currency).toUpperCase() !== 'NGN' ||
       Number(data.amount) !== Number(row.amount_minor)
@@ -177,6 +187,9 @@ export async function finalizePaystackPayment(
       };
     }
     const paidAt = data.paid_at ? new Date(data.paid_at) : new Date();
+    if (!Number.isFinite(paidAt.getTime()) || paidAt.getTime() > Date.now() + 5 * 60_000) {
+      throw new HttpError(400, 'The verified payment date is invalid.', 'PAYMENT_INVALID');
+    }
     const expiresAt = expiryForCycle(row.billing_cycle as BillingCycle, paidAt);
     const settingsResult = await client.query(
       `SELECT data FROM pos_tenant_records WHERE tenant_id = $1 AND store_name = 'settings' AND record_id = 'settings' FOR UPDATE`,

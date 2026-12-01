@@ -360,17 +360,21 @@ export default function AddStockModal({ open, onClose, editItem, onSave }: AddSt
     toast.info('Scanner ready. Scan the product barcode or QR code now.');
   };
 
-  const addCategory = async () => {
+  const addCategory = () => {
     const category = newCategory.trim();
     if (!category) return;
     const nextCategories = Array.from(new Set([...(settings.productCategories ?? []), category]))
       .filter(Boolean)
       .sort();
-    await updateSettings({ ...settings, productCategories: nextCategories });
+    // Close and update the form immediately. Persisting settings may involve a
+    // network round-trip; it must not make this small modal feel frozen.
     setValue('category', category, { shouldDirty: true, shouldValidate: true });
     setNewCategory('');
     setShowCategoryModal(false);
     toast.success(`${category} added to product categories`);
+    void updateSettings({ ...settings, productCategories: nextCategories }).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Unable to save category');
+    });
   };
 
   const inputClass =

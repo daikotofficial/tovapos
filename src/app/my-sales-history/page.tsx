@@ -13,7 +13,7 @@ import { formatMoney } from '@/lib/pos/money';
 import { toast } from 'sonner';
 
 const inputClass =
-  'h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25';
+  'ui-control w-full px-3 text-sm text-foreground';
 type SortMode = 'newest' | 'oldest' | 'highest' | 'lowest';
 type SalesSummary = {
   total: number;
@@ -205,7 +205,7 @@ export default function MySalesHistoryPage() {
                 type="button"
                 onClick={() => void loadSales(from, to, fromTime, toTime)}
                 disabled={loading}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted disabled:opacity-60"
+                className="ui-button ui-button-secondary disabled:opacity-60"
               >
                 <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh
               </button>
@@ -213,7 +213,7 @@ export default function MySalesHistoryPage() {
                 type="button"
                 onClick={printHistory}
                 disabled={loading}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-60"
+                className="ui-button ui-button-quiet disabled:opacity-60"
               >
                 <Printer size={15} /> Export / Print PDF
               </button>
@@ -274,7 +274,7 @@ export default function MySalesHistoryPage() {
                 type="button"
                 onClick={applyPeriod}
                 disabled={!draftHasChanges || draftRangeInvalid || loading}
-                className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="ui-button ui-button-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Apply period
               </button>
@@ -292,7 +292,7 @@ export default function MySalesHistoryPage() {
                     !draftToTime) ||
                   loading
                 }
-                className="h-10 rounded-lg border border-border px-4 text-sm font-semibold text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                className="ui-button ui-button-quiet text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Clear
               </button>
@@ -334,7 +334,7 @@ export default function MySalesHistoryPage() {
               {formatMoney(summary.total, settings.currency)}
             </span>
           </section>
-          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <section className="ui-table-wrap">
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
               <div className="flex items-center gap-2">
                 <ShoppingBag size={17} className="text-primary" />
@@ -409,7 +409,7 @@ export default function MySalesHistoryPage() {
                           <button
                             type="button"
                             onClick={() => setSelectedSale(sale)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90"
+                            className="ui-button ui-button-primary min-h-8 px-3 py-2 text-xs"
                           >
                             <Printer size={13} /> Print
                           </button>

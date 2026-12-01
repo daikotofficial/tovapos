@@ -8,6 +8,7 @@ import Modal from '@/components/ui/Modal';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import { useRowsPerPage } from '@/lib/pos/useRowsPerPage';
 import ListPagination from '@/components/ui/ListPagination';
+import { toast } from 'sonner';
 
 export default function ExpenseHeadsPage() {
   const { settings, updateSettings, expenses } = usePosStore();
@@ -18,15 +19,20 @@ export default function ExpenseHeadsPage() {
   const expenseHeads = settings.expenseCategories ?? [];
   const totalPages = Math.max(1, Math.ceil(expenseHeads.length / rowsPerPage));
   const visibleExpenseHeads = expenseHeads.slice((page - 1) * rowsPerPage, page * rowsPerPage);
-  React.useEffect(() => setPage(1), [expenseHeads.length, rowsPerPage]);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setPage(1), 0);
+    return () => window.clearTimeout(timer);
+  }, [expenseHeads.length, rowsPerPage]);
 
-  const addExpenseHead = async () => {
+  const addExpenseHead = () => {
     const expenseHead = name.trim();
     if (!expenseHead) return;
     const next = Array.from(new Set([...expenseHeads, expenseHead])).sort();
-    await updateSettings({ ...settings, expenseCategories: next });
     setName('');
     setOpen(false);
+    void updateSettings({ ...settings, expenseCategories: next }).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Unable to save expense head');
+    });
   };
 
   const removeExpenseHead = async (expenseHead: string) => {

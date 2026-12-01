@@ -8,6 +8,7 @@ import Modal from '@/components/ui/Modal';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import { useRowsPerPage } from '@/lib/pos/useRowsPerPage';
 import ListPagination from '@/components/ui/ListPagination';
+import { toast } from 'sonner';
 
 export default function CategoriesPage() {
   const { settings, updateSettings, inventory } = usePosStore();
@@ -18,15 +19,20 @@ export default function CategoriesPage() {
   const categories = settings.productCategories ?? [];
   const totalPages = Math.max(1, Math.ceil(categories.length / rowsPerPage));
   const visibleCategories = categories.slice((page - 1) * rowsPerPage, page * rowsPerPage);
-  React.useEffect(() => setPage(1), [categories.length, rowsPerPage]);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setPage(1), 0);
+    return () => window.clearTimeout(timer);
+  }, [categories.length, rowsPerPage]);
 
-  const addCategory = async () => {
+  const addCategory = () => {
     const category = name.trim();
     if (!category) return;
     const next = Array.from(new Set([...categories, category])).sort();
-    await updateSettings({ ...settings, productCategories: next });
     setName('');
     setOpen(false);
+    void updateSettings({ ...settings, productCategories: next }).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Unable to save category');
+    });
   };
 
   const removeCategory = async (category: string) => {

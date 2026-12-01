@@ -4,6 +4,7 @@ import {
   assertWritePermission,
   assertSameOrigin,
   assertTenantActive,
+  assertTenantPlanPermission,
   errorResponse,
   HttpError,
   requireAuth,
@@ -181,6 +182,7 @@ export async function GET(request: NextRequest) {
     const auth = await requireAuth(request);
     assertTenantActive(auth);
     assertWritePermission(auth, 'checkout');
+    await assertTenantPlanPermission(auth.tenantId, 'checkout');
     const businessDate = request.nextUrl.searchParams.get('businessDate') ?? '';
     if (!validDate(businessDate) || businessDate !== currentBusinessDate())
       throw new HttpError(400, 'Business date is invalid or not today', 'VALIDATION_ERROR');
@@ -288,7 +290,10 @@ export async function GET(request: NextRequest) {
       netPaymentBreakdown,
       cashExpenseTotal,
       expectedCash: amountFromCents(
-        cents(shift.openingCash) + cents(cashSales) - cents(cashExpenseTotal) - cents(payoutTotalByMethod.cash)
+        cents(shift.openingCash) +
+          cents(cashSales) -
+          cents(cashExpenseTotal) -
+          cents(payoutTotalByMethod.cash)
       ),
     });
   } catch (error) {
@@ -302,6 +307,7 @@ export async function POST(request: NextRequest) {
     const auth = await requireAuth(request);
     assertTenantActive(auth);
     assertWritePermission(auth, 'checkout');
+    await assertTenantPlanPermission(auth.tenantId, 'checkout');
     const body = (await request.json()) as Record<string, unknown>;
     const action = body.action;
     const businessDate = body.businessDate;

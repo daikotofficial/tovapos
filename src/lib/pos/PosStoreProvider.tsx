@@ -1601,6 +1601,12 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
         payload: saved,
       });
 
+      // Reflect settings immediately so small actions such as adding a
+      // category do not wait for the persistence round-trip before updating
+      // the interface. The previous snapshot is restored if the server rejects
+      // the save.
+      setSettings(saved);
+
       if (
         process.env.NEXT_PUBLIC_STORAGE_DRIVER === 'postgres' &&
         typeof navigator !== 'undefined' &&
@@ -1621,6 +1627,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
         if (response) {
           const payload = (await response.json().catch(() => null)) as { error?: string } | null;
           if (!response.ok) {
+            setSettings(settings);
             throw new Error(payload?.error ?? 'Unable to save settings');
           }
           await saveSettings(saved);

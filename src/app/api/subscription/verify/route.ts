@@ -10,11 +10,22 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as { reference?: unknown };
     const reference = typeof body.reference === 'string' ? body.reference : '';
     const ownership = await getPosPool().query(
-      `SELECT 1 FROM pos_paystack_transactions WHERE reference = $1 AND tenant_id = $2 LIMIT 1`,
+      `SELECT 1
+       FROM pos_paystack_transactions
+       WHERE reference = $1 AND tenant_id = $2
+       LIMIT 1`,
       [reference, auth.tenantId]
     );
-    if (!ownership.rowCount) throw new HttpError(404, 'Payment transaction was not found.', 'TRANSACTION_NOT_FOUND');
+    if (!ownership.rowCount)
+      throw new HttpError(404, 'Payment transaction was not found.', 'TRANSACTION_NOT_FOUND');
     const payment = await verifyPaystackReference(reference);
+    if (payment.reference !== reference) {
+      throw new HttpError(
+        502,
+        'Paystack returned a mismatched payment reference.',
+        'PAYMENT_MISMATCH'
+      );
+    }
     const result = await finalizePaystackPayment(reference, payment);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

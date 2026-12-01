@@ -112,7 +112,7 @@ export default function DatePicker({
 
   return (
     <div ref={ref} className={`relative min-w-0 ${className}`}>
-      <div className="flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-3 shadow-sm transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+      <div className="ui-control flex w-full min-w-0 items-center gap-2 px-3 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
         <input
           type="text"
           value={inputValue}

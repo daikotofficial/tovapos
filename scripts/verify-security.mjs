@@ -54,8 +54,10 @@ async function register(label) {
       businessName: `Security Test ${label} ${stamp}`,
       ownerName: `Owner ${label}`,
       email: `security-${label}-${stamp}@example.test`,
-      phone: '08000000000',
+      phone: label === 'a' ? '08000000001' : '08000000002',
       password: 'Strong!Audit123',
+      confirmPassword: 'Strong!Audit123',
+      agreeTerms: true,
     }),
   });
   assert.equal(result.response.status, 201);
@@ -113,6 +115,20 @@ try {
 
   const [companyA, companyB] = await Promise.all([register('a'), register('b')]);
   assert.notEqual(companyA.tenant.slug, companyB.tenant.slug);
+  // Registration intentionally creates accounts without a renewal timestamp.
+  // Activate only these disposable integration-test tenants before exercising
+  // subscription-protected commands.
+  const testRenewal = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  await cleanupClient.query(
+    `UPDATE pos_tenant_records
+     SET data = data || jsonb_build_object(
+       'subscriptionStatus', 'active',
+       'subscriptionRenewsAt', $2::text
+     )
+     WHERE tenant_id = ANY($1::text[])
+       AND store_name = 'settings' AND record_id = 'settings'`,
+    [[companyA.tenant.id, companyB.tenant.id], testRenewal]
+  );
   const duplicateOwnerRegistration = await request('/api/auth/register', {
     method: 'POST',
     headers: {
@@ -123,8 +139,10 @@ try {
       businessName: `Duplicate Security Test ${stamp}`,
       ownerName: 'Duplicate Owner',
       email: `security-a-${stamp}@example.test`,
-      phone: '08000000000',
+      phone: '08000000001',
       password: 'Strong!Audit123',
+      confirmPassword: 'Strong!Audit123',
+      agreeTerms: true,
     }),
   });
   assert.equal(duplicateOwnerRegistration.response.status, 409);
@@ -215,7 +233,7 @@ try {
     }),
   });
   assert.equal(unknownLogin.response.status, 401);
-  assert.match(unknownLogin.body.error, /email or password is incorrect/i);
+  assert.match(unknownLogin.body.error, /email or phone number or password is incorrect/i);
   const sharedId = `shared-product-${stamp}`;
   const product = (name) => ({
     id: sharedId,
@@ -410,7 +428,7 @@ try {
     {
       operationId: `report-viewer-write-${stamp}`,
       idempotencyKey: `report-viewer-write:${stamp}`,
-      inventoryItemId: sharedId,
+      product: product('Company A Product'),
       quantityDelta: 1,
       reason: 'Permission regression check',
     }
@@ -527,6 +545,7 @@ try {
     }),
   });
   assert.equal(resetLogin.response.status, 200);
+  companyB.cookie = resetLogin.response.headers.get('set-cookie').split(';')[0];
 
   const forbiddenRefund = await authenticated('/api/commands/refund', cashierCookie, {
     operationId: `cashier-refund-${stamp}`,
@@ -536,18 +555,40 @@ try {
   assert.equal(forbiddenRefund.response.status, 403);
   assert.equal(forbiddenRefund.body.code, 'FORBIDDEN');
 
+  const businessDate = businessDateKey(Date.now());
+  const shiftId = `shift-${stamp}`;
+  const openedShift = await authenticated('/api/commands/sales-shift', companyA.cookie, {
+    action: 'open',
+    businessDate,
+    shiftId,
+    openingCash: 0,
+    openingPurpose: 'Security integration test',
+  });
+  assert.equal(openedShift.response.status, 201);
+  const activeShiftId = openedShift.body.id;
+  assert.equal(typeof activeShiftId, 'string');
+
   const commands = Array.from({ length: 10 }, (_, index) => ({
     operationId: `sale-${stamp}-${index}`,
     idempotencyKey: `sale:${stamp}:${index}`,
     items: [{ inventoryItemId: sharedId, quantity: 1, discount: 0, unitPrice: 10 }],
     paymentMethod: 'cash',
     cashTendered: 10,
+    shiftId: activeShiftId,
   }));
   const sales = await Promise.all(
     commands.map((command) => authenticated('/api/commands/sale', companyA.cookie, command))
   );
-  assert.equal(sales.filter((result) => result.response.status === 201).length, 5);
-  assert.equal(sales.filter((result) => result.response.status === 409).length, 5);
+  const successfulSales = sales.filter((result) => result.response.status === 201).length;
+  const rejectedSales = sales.filter((result) => result.response.status === 409).length;
+  assert.equal(
+    successfulSales,
+    5,
+    `Concurrent sale results: ${JSON.stringify(
+      sales.map((result) => ({ status: result.response.status, body: result.body }))
+    )}`
+  );
+  assert.equal(rejectedSales, 5);
   const acceptedIndex = sales.findIndex((result) => result.response.status === 201);
   const reportCashier = (
     await cleanupClient.query(
@@ -672,6 +713,7 @@ try {
         items: [{ inventoryItemId: replayProductId, quantity: 1, discount: 0, unitPrice: 10 }],
         paymentMethod: 'cash',
         cashTendered: 10,
+        shiftId: activeShiftId,
       })
     );
   }
@@ -692,6 +734,24 @@ try {
     ]);
   const replayTransactionIds = new Set(
     offlineSales.map((result) => result.body.sale.transactionId)
+  );
+  for (const [label, result] of [
+    ['company A sales report', companyASalesReport],
+    ['company B sales report', companyBSalesReport],
+    ['company B product report', companyBProductReport],
+    ['company B metrics', companyBMetrics],
+  ]) {
+    assert.equal(
+      result.response.status,
+      200,
+      `${label} failed: ${JSON.stringify(result.body)}`
+    );
+  }
+  assert.ok(Array.isArray(companyASalesReport.body.rows), 'Company A sales report rows are missing');
+  assert.ok(Array.isArray(companyBSalesReport.body.rows), 'Company B sales report rows are missing');
+  assert.ok(
+    Array.isArray(companyBProductReport.body.rows),
+    'Company B product report rows are missing'
   );
   assert.equal(
     companyASalesReport.body.rows.filter((sale) => replayTransactionIds.has(sale.transactionId))
@@ -714,6 +774,7 @@ try {
     items: [{ inventoryItemId: replayProductId, quantity: 1, discount: 0, unitPrice: 10 }],
     paymentMethod: 'credit',
     cashTendered: 0,
+    shiftId: activeShiftId,
   });
   assert.equal(creditSale.response.status, 201);
   const malformedCreditPayment = await authenticated(
@@ -782,17 +843,23 @@ try {
   assert.equal(staleMetadataUpdate.body.code, 'STALE_INVENTORY_UPDATE');
   const stockAdds = await Promise.all(
     Array.from({ length: 10 }, (_, index) =>
-      authenticated('/api/commands/stock-adjustment', companyA.cookie, {
+      authenticated('/api/commands/stock-management', companyA.cookie, {
+        action: 'receive',
+        productId: concurrentStockId,
         operationId: `stock-add-${stamp}-${index}`,
-        idempotencyKey: `stock-add:${stamp}:${index}`,
-        product: concurrentProduct,
-        quantityDelta: 1,
+        quantity: 1,
+        unitCost: 2,
+        sellingPrice: 10,
+        expiryDate: '2030-01-01',
       })
     )
   );
   assert.equal(
     stockAdds.every((result) => result.response.status === 200),
-    true
+    true,
+    `Concurrent stock results: ${JSON.stringify(
+      stockAdds.map((result) => ({ status: result.response.status, body: result.body }))
+    )}`
   );
   const concurrentFinalStock = await authenticated(
     `/api/pos-store?store=inventory&ids=${concurrentStockId}`,

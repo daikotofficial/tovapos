@@ -18,7 +18,7 @@ import {
 import { getProductUsage } from '@/lib/pos/subscription';
 import { useRowsPerPage } from '@/lib/pos/useRowsPerPage';
 import Link from 'next/link';
-import { Barcode } from 'lucide-react';
+import { Barcode, Upload } from 'lucide-react';
 
 export default function InventoryScreen() {
   const searchParams = useSearchParams();
@@ -290,6 +290,12 @@ export default function InventoryScreen() {
           className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-card transition hover:border-primary hover:text-primary"
         >
           <Barcode size={14} /> Barcode management
+        </Link>
+        <Link
+          href="/inventory-management/bulk-upload"
+          className="ui-button ui-button-primary min-h-10 text-xs"
+        >
+          <Upload size={14} /> Bulk product add
         </Link>
       </div>
       <InventoryFilters

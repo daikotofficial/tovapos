@@ -56,7 +56,7 @@ export default function InventoryFilters({
   items,
   onExport,
   selectedCount,
-  onClearSelection,
+  onClearSelection: _onClearSelection,
   onDeleteSelected,
   canDeleteProducts,
 }: InventoryFiltersProps) {
@@ -64,10 +64,12 @@ export default function InventoryFilters({
   const suppliers = Array.from(new Set(items.map((i) => i.supplier)));
   const categories = Array.from(
     new Set([...(settings.productCategories ?? []), ...items.map((item) => item.category)])
-  ).filter(Boolean).sort();
+  )
+    .filter(Boolean)
+    .sort();
 
   return (
-    <div className="mb-4 rounded-lg border border-border bg-card shadow-card sm:rounded-xl">
+    <div className="ui-filter-bar mb-4">
       <div className="flex flex-col gap-3 border-b border-border px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Filter size={15} className="text-muted-foreground" />
@@ -83,7 +85,7 @@ export default function InventoryFilters({
                 setStatusFilter('all');
                 setSupplierFilter('all');
               }}
-              className="text-xs text-primary font-medium hover:underline"
+              className="ui-button min-h-7 px-2 py-1 text-xs text-primary hover:bg-primary/10"
             >
               Clear all
             </button>
@@ -97,7 +99,7 @@ export default function InventoryFilters({
               </span>
               <button
                 onClick={onDeleteSelected}
-                className="flex min-h-9 items-center justify-center gap-1 rounded-lg bg-danger/10 px-3 py-1.5 text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger/20"
+                className="ui-button ui-button-danger min-h-9 px-3 py-1.5 text-xs"
               >
                 <Trash2 size={11} />
                 Delete Selected
@@ -106,7 +108,7 @@ export default function InventoryFilters({
           )}
           <button
             onClick={onExport}
-            className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground transition-colors duration-150 hover:bg-muted"
+            className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs"
           >
             <Download size={12} />
             Export CSV
@@ -126,7 +128,7 @@ export default function InventoryFilters({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by product name, SKU, barcode, brand, or batch..."
-            className="w-full pl-9 pr-4 py-2 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all duration-150"
+            className="ui-control w-full py-2 pl-9 pr-4 text-sm"
           />
         </div>
 

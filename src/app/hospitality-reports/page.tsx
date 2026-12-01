@@ -128,7 +128,7 @@ export default function HospitalityReportsPage() {
     >
       <PermissionGate permission="reports">
         <div className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
-          <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <section className="ui-filter-bar p-4">
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1 text-xs font-semibold">
                 <span>From</span>
@@ -146,14 +146,14 @@ export default function HospitalityReportsPage() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Guest, booking code, room or phone"
-                    className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm"
+                    className="ui-control w-full py-2 pl-9 pr-3 text-sm"
                   />
                 </div>
               </label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="ui-control px-3 py-2 text-sm"
               >
                 <option value="all">All booking statuses</option>
                 <option value="reserved">Reserved</option>
@@ -164,7 +164,7 @@ export default function HospitalityReportsPage() {
               <select
                 value={payment}
                 onChange={(e) => setPayment(e.target.value)}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="ui-control px-3 py-2 text-sm"
               >
                 <option value="all">All payment statuses</option>
                 <option value="paid">Paid</option>
@@ -173,7 +173,7 @@ export default function HospitalityReportsPage() {
               </select>
             </div>
           </section>
-          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <section className="ui-table-wrap">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <div>
                 <h2 className="font-bold">Reservation ledger</h2>

@@ -23,6 +23,7 @@ import {
   upsertTenantSaleIndex,
 } from '@/lib/server/tenant-indexes';
 import type { AuthContext } from '@/lib/server/security';
+import { ALL_PERMISSIONS } from '@/lib/server/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -281,7 +282,11 @@ async function getInventoryMetrics(request: NextRequest, auth: AuthContext) {
     0,
     Math.min(3650, Math.floor(Number(request.nextUrl.searchParams.get('expiryAlertDays')) || 30))
   );
-  const values: unknown[] = [auth.tenantId, auth.user.branch?.trim() || 'Main Store', expiryAlertDays];
+  const values: unknown[] = [
+    auth.tenantId,
+    auth.user.branch?.trim() || 'Main Store',
+    expiryAlertDays,
+  ];
   const where: string[] = ['inventory.tenant_id = $1', "inventory.product_status = 'active'"];
   const q = params.get('q')?.trim();
   if (q) {
@@ -308,8 +313,14 @@ async function getInventoryMetrics(request: NextRequest, auth: AuthContext) {
   const status = params.get('status');
   if (status && status !== 'all') {
     if (status === 'low-stock') where.push("inventory.stock_status IN ('low', 'critical')");
-    else if (status === 'alerts') where.push("(inventory.stock_status IN ('low', 'critical', 'out', 'expired') OR (inventory.expiry_date >= current_date AND inventory.expiry_date <= current_date + ($3::int * interval '1 day')))");
-    else if (status === 'expiring-soon') where.push("(inventory.expiry_date >= current_date AND inventory.expiry_date <= current_date + ($3::int * interval '1 day'))");
+    else if (status === 'alerts')
+      where.push(
+        "(inventory.stock_status IN ('low', 'critical', 'out', 'expired') OR (inventory.expiry_date >= current_date AND inventory.expiry_date <= current_date + ($3::int * interval '1 day')))"
+      );
+    else if (status === 'expiring-soon')
+      where.push(
+        "(inventory.expiry_date >= current_date AND inventory.expiry_date <= current_date + ($3::int * interval '1 day'))"
+      );
     else {
       values.push(status);
       where.push(`inventory.stock_status = $${values.length}`);
@@ -1972,17 +1983,40 @@ export async function PUT(request: NextRequest) {
             'ADMIN_ROLE_REQUIRED'
           );
         }
-        const requestedPermissions: Permission[] = Array.isArray(record.permissions)
-          ? record.permissions.filter(
-              (permission): permission is Permission =>
-                typeof permission === 'string' &&
-                getSubscriptionPlan('delux').permissions.includes(permission as Permission)
-            )
-          : Array.isArray(current?.permissions)
-            ? (current.permissions as unknown[]).filter(
-                (permission): permission is Permission => typeof permission === 'string'
-              )
-            : [];
+        const requestedPermissions: Permission[] = (() => {
+          const suppliedValues: unknown[] = (
+            Array.isArray(record.permissions)
+              ? record.permissions
+              : Array.isArray(current?.permissions)
+                ? current.permissions
+                : []
+          ) as unknown[];
+          const supplied = suppliedValues.filter(
+            (permission: unknown): permission is string => typeof permission === 'string'
+          );
+          const unknown = supplied.filter(
+            (permission) => !ALL_PERMISSIONS.includes(permission as Permission)
+          );
+          if (unknown.length > 0) {
+            throw new HttpError(400, `Unknown permission: ${unknown[0]}`, 'INVALID_PERMISSION');
+          }
+          const duplicateFree = [...new Set(supplied)] as Permission[];
+          const plan = getSubscriptionPlan('delux');
+          const unavailable = duplicateFree.filter(
+            (permission) => !plan.permissions.includes(permission)
+          );
+          if (unavailable.length > 0) {
+            throw new HttpError(
+              403,
+              `The selected permission is not available on the current subscription: ${unavailable[0]}`,
+              'PLAN_UPGRADE_REQUIRED'
+            );
+          }
+          return duplicateFree;
+        })();
+        for (const permission of requestedPermissions) {
+          await assertTenantPlanPermission(auth.tenantId, permission);
+        }
         if (
           !actingUserIsAdmin &&
           requestedPermissions.some((permission) => !auth.user.permissions.includes(permission))

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { InventoryItem, StockMovement } from '@/lib/pos/types';
 import { computeStockStatus } from '@/lib/pos/stock';
+import { getSubscriptionPlan } from '@/lib/pos/subscription';
 import { getPosPool } from '@/lib/server/pos-db';
 import {
   assertWritePermission,
@@ -122,6 +123,31 @@ export async function POST(request: NextRequest) {
       const productPermission = existing ? 'edit-product' : 'add-product';
       assertWritePermission(auth, productPermission);
       await assertTenantPlanPermission(auth.tenantId, productPermission);
+      if (!existing && process.env.DEPLOYMENT_MODE !== 'onprem') {
+        const settingsResult = await client.query(
+          `SELECT data->>'subscriptionPlanId' AS plan_id
+           FROM pos_tenant_records
+           WHERE tenant_id = $1 AND store_name = 'settings' AND record_id = 'settings'
+           LIMIT 1`,
+          [auth.tenantId]
+        );
+        const plan = getSubscriptionPlan(settingsResult.rows[0]?.plan_id);
+        if (plan.productLimit) {
+          const countResult = await client.query(
+            `SELECT count(*)::bigint AS product_count
+             FROM pos_tenant_inventory
+             WHERE tenant_id = $1`,
+            [auth.tenantId]
+          );
+          if (Number(countResult.rows[0]?.product_count ?? 0) >= plan.productLimit) {
+            throw new HttpError(
+              409,
+              `${plan.name} allows ${plan.productLimit.toLocaleString()} distinct product/batch records. Upgrade your plan to add more inventory.`,
+              'PRODUCT_LIMIT_REACHED'
+            );
+          }
+        }
+      }
       const sku = product.sku.trim();
       const barcode = String(product.barcode ?? '').trim();
       const duplicateCode = await client.query(
