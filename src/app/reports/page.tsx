@@ -27,6 +27,7 @@ import { formatMoney } from '@/lib/pos/money';
 import {
   loadInventoryMetrics,
   loadInventoryPage,
+  loadCompleteInventory,
   loadReportRows,
   loadSalesMetrics,
   loadSettings,
@@ -701,6 +702,7 @@ function ReportsContent() {
   const [cashierName, setCashierName] = useState('');
   const [draftCashierId, setDraftCashierId] = useState('all');
   const [draftCashierName, setDraftCashierName] = useState('');
+  const [inventoryCategory, setInventoryCategory] = useState('all');
   const [salesMetrics, setSalesMetrics] = useState<SalesMetrics | null>(null);
   const [inventoryMetrics, setInventoryMetrics] = useState<InventoryMetrics | null>(null);
   const [serverReportRows, setServerReportRows] = useState<Record<string, unknown[]>>({});
@@ -733,6 +735,7 @@ function ReportsContent() {
     setCashierName('');
     setDraftCashierId('all');
     setDraftCashierName('');
+    setInventoryCategory('all');
     setReportCashiers([]);
     setReportSettings(null);
     setReportCashierTenantId('');
@@ -1260,7 +1263,16 @@ function ReportsContent() {
   const displayVoidedRows = hasServerRows('voided') ? serverVoidedRows : [];
   const displayStockMovementRows = hasServerRows('stock-ledger') ? serverStockMovementRows : [];
   const displayCustomerRows = hasServerRows('customers') ? serverCustomerRows : [];
-  const displayInventoryRows = hasServerRows('inventory') ? serverInventoryRows : [];
+  const displayInventoryRows = hasServerRows('inventory')
+    ? serverInventoryRows.filter(
+        (item) => inventoryCategory === 'all' || item.category === inventoryCategory
+      )
+    : [];
+  const inventoryCategories = Array.from(
+    new Set([...(settings.productCategories ?? []), ...serverInventoryRows.map((item) => item.category)])
+  )
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
   const displayVendorRows = hasServerRows('suppliers') ? serverVendorRows : [];
   const productHistoryRequest = selectedProduct
     ? {
@@ -1841,6 +1853,27 @@ function ReportsContent() {
       return;
     }
     let exportRows = exportTable.rows;
+    if (activeView === 'inventory') {
+      try {
+        const completeInventory = await loadCompleteInventory({
+          expiryAlertDays: Number(settings.expiryAlertDays) || 30,
+        });
+        exportRows = completeInventory
+          .filter((item) => inventoryCategory === 'all' || item.category === inventoryCategory)
+          .map((item) => [
+          item.name,
+          item.sku,
+          item.category,
+          item.currentQty.toString(),
+          item.unitCost.toFixed(2),
+          item.sellingPrice.toFixed(2),
+          ]);
+      } catch (error) {
+        console.error('Failed to load complete inventory report rows', error);
+        toast.error('Could not load the complete inventory report for export. Try again.');
+        return;
+      }
+    }
     if (activeView === 'sales-by-cashier' && cashierId !== 'all') {
       try {
         const allCashierSales = await loadCompleteReportRows<SaleTransaction>({
@@ -1874,11 +1907,17 @@ function ReportsContent() {
     const reportLabel = activeReport?.label ?? activeView;
     const reportTitle = `${reportLabel} Report`;
     const generatedAt = new Date().toLocaleString();
-    const baseName = `${exportTable.filename}-${range.from || 'all'}-${range.to || 'today'}`;
+    const categorySuffix = activeView === 'inventory' && inventoryCategory !== 'all'
+      ? `-${inventoryCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+      : '';
+    const baseName = `${exportTable.filename}${categorySuffix}-${range.from || 'all'}-${range.to || 'today'}`;
+    const exportScopeLabel = activeView === 'inventory' && inventoryCategory !== 'all'
+      ? `${rangeLabel} · Category: ${inventoryCategory}`
+      : rangeLabel;
     const metadataRows = [
       ['Organization', settings.businessName || 'TOVAPOS'],
       ['Report', reportTitle],
-      ['Range', rangeLabel],
+      ['Range', exportScopeLabel],
       ...(activeView === 'sales-by-cashier'
         ? [['Cashier', selectedCashierName ?? 'All cashiers']]
         : []),
@@ -1893,7 +1932,7 @@ function ReportsContent() {
           {
             organization: settings.businessName || 'TOVAPOS',
             report: reportTitle,
-            range: rangeLabel,
+        range: exportScopeLabel,
             currency: settings.currency,
             generatedAt: new Date().toISOString(),
             headers: exportTable.headers,
@@ -1920,7 +1959,7 @@ function ReportsContent() {
       </style></head><body>
         <h1>${htmlEscape(settings.businessName || 'TOVAPOS')}</h1>
         <h2>${htmlEscape(reportTitle)}</h2>
-        <p class="meta">Range: ${htmlEscape(rangeLabel)} &nbsp; | &nbsp; Generated: ${htmlEscape(generatedAt)}</p>
+        <p class="meta">Range: ${htmlEscape(exportScopeLabel)} &nbsp; | &nbsp; Generated: ${htmlEscape(generatedAt)}</p>
         <table><thead><tr>${exportTable.headers
           .map((header) => `<th>${htmlEscape(String(header))}</th>`)
           .join('')}</tr></thead><tbody>${exportRows
@@ -1941,7 +1980,7 @@ function ReportsContent() {
         filename: `${baseName}.pdf`,
         businessName: settings.businessName || 'TOVAPOS',
         title: reportTitle,
-        rangeLabel,
+        rangeLabel: exportScopeLabel,
         generatedAt,
         headers: exportTable.headers,
         rows: exportRows,
@@ -2069,6 +2108,21 @@ function ReportsContent() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-[minmax(210px,1fr)_minmax(160px,180px)_minmax(160px,180px)_auto] lg:items-end">
+                  {activeView === 'inventory' && (
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                        Inventory category
+                      </span>
+                      <NiceSelect
+                        value={inventoryCategory}
+                        onChange={setInventoryCategory}
+                        options={[
+                          { value: 'all', label: 'All categories' },
+                          ...inventoryCategories.map((category) => ({ value: category, label: category })),
+                        ]}
+                      />
+                    </label>
+                  )}
                   {activeView === 'sales-by-cashier' && (
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">

@@ -13,12 +13,14 @@ import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import {
   loadInventoryMetrics,
   loadInventoryPage,
+  loadCompleteInventory,
   type InventoryMetrics,
 } from '@/lib/pos/local-store';
 import { getProductUsage } from '@/lib/pos/subscription';
 import { useRowsPerPage } from '@/lib/pos/useRowsPerPage';
 import Link from 'next/link';
 import { Barcode, Upload } from 'lucide-react';
+import { downloadTabularPdf } from '@/lib/pos/pdf';
 
 export default function InventoryScreen() {
   const searchParams = useSearchParams();
@@ -187,7 +189,15 @@ export default function InventoryScreen() {
     }
   };
 
-  const exportInventory = () => {
+  const exportInventory = async (format: 'csv' | 'pdf') => {
+    try {
+      const exportItems = await loadCompleteInventory({
+        q: search,
+        category: categoryFilter,
+        supplier: supplierFilter,
+        status: statusFilter,
+        expiryAlertDays,
+      });
     const headers = [
       'Product',
       'Brand',
@@ -203,7 +213,7 @@ export default function InventoryScreen() {
       'Supplier',
       'Status',
     ];
-    const rows = items.map((item) => [
+    const rows = exportItems.map((item) => [
       item.name,
       item.genericName,
       item.sku,
@@ -218,18 +228,37 @@ export default function InventoryScreen() {
       item.supplier,
       item.stockStatus,
     ]);
-    const csv = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `inventory-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+      const date = new Date().toISOString().slice(0, 10);
+      const scope = categoryFilter === 'all' ? 'all-categories' : categoryFilter.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (format === 'pdf') {
+        downloadTabularPdf({
+          filename: `inventory-${scope}-${date}.pdf`,
+          businessName: settings.businessName || 'TOVAPOS',
+          title: 'Inventory report',
+          scopeLabel: `${exportItems.length.toLocaleString()} matching product${exportItems.length === 1 ? '' : 's'}${categoryFilter === 'all' ? '' : ` · Category: ${categoryFilter}`}`,
+          generatedAt: new Date().toLocaleString(),
+          headers,
+          rows,
+        });
+      } else {
+        const csv = [headers, ...rows]
+          .map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
+          .join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `inventory-${scope}-${date}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+      toast.success(`${format.toUpperCase()} export ready · ${exportItems.length.toLocaleString()} matching product${exportItems.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      console.error('Failed to export complete inventory', error);
+      toast.error('Could not load the complete filtered inventory for export. Try again.');
+    }
   };
 
   return (
@@ -308,7 +337,7 @@ export default function InventoryScreen() {
         supplierFilter={supplierFilter}
         setSupplierFilter={setSupplierFilter}
         items={items}
-        onExport={exportInventory}
+        onExport={(format) => void exportInventory(format)}
         selectedCount={selectedIds.size}
         onClearSelection={() => setSelectedIds(new Set())}
         onDeleteSelected={handleDeleteSelected}

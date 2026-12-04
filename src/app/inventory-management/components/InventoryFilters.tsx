@@ -16,7 +16,7 @@ interface InventoryFiltersProps {
   supplierFilter: string;
   setSupplierFilter: (v: string) => void;
   items: InventoryItem[];
-  onExport: () => void;
+  onExport: (format: 'csv' | 'pdf') => void;
   selectedCount: number;
   onClearSelection: () => void;
   onDeleteSelected: () => void;
@@ -107,14 +107,25 @@ export default function InventoryFilters({
             </>
           )}
           <button
-            onClick={onExport}
+            onClick={() => onExport('csv')}
             className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs"
           >
             <Download size={12} />
-            Export CSV
+            CSV (all matching)
+          </button>
+          <button
+            onClick={() => onExport('pdf')}
+            className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs"
+          >
+            <Download size={12} />
+            PDF (all matching)
           </button>
         </div>
       </div>
+
+      <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground sm:px-4">
+        Exports include every product matching the active filters, not only the current page.
+      </p>
 
       <div className="grid min-w-0 grid-cols-1 gap-2 px-3 py-3 sm:grid-cols-2 sm:gap-3 sm:px-4 lg:grid-cols-[minmax(18rem,1fr)_auto_auto_auto]">
         {/* Search */}

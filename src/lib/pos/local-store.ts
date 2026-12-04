@@ -625,12 +625,36 @@ export async function loadInventoryPage(
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const limit = Math.max(1, Math.min(500, Math.floor(input.limit ?? 100)));
+  const offset = Math.max(0, Math.floor(input.offset ?? 0));
   return {
-    items: filtered.slice(0, limit),
-    nextCursor: filtered.length > limit ? 'browser-next-page-unavailable' : null,
+    items: filtered.slice(offset, offset + limit),
+    nextCursor: offset + limit < filtered.length ? 'browser-next-page' : null,
     limit,
     total: input.includeTotal ? filtered.length : undefined,
   };
+}
+
+/** Load every inventory row matching the supplied filters, without pagination. */
+export async function loadCompleteInventory(
+  input: Omit<InventoryPageInput, 'cursor' | 'offset' | 'limit' | 'includeTotal'> = {}
+): Promise<InventoryItem[]> {
+  const rows: InventoryItem[] = [];
+  const pageSize = 500;
+  let cursor: string | undefined;
+  let offset = 0;
+
+  while (true) {
+    const result = await loadInventoryPage({
+      ...input,
+      ...(shouldUsePostgresStore() ? { cursor } : { offset }),
+      limit: pageSize,
+      includeTotal: false,
+    });
+    rows.push(...result.items);
+    if (!result.nextCursor || result.items.length === 0) return rows;
+    if (shouldUsePostgresStore()) cursor = result.nextCursor;
+    else offset += result.items.length;
+  }
 }
 
 export async function loadInventoryMetrics(

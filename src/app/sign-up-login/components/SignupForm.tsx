@@ -123,11 +123,6 @@ export default function SignupForm({
 
   return (
     <div className="fade-in">
-      <div className="mb-5">
-        <h2 className="text-2xl font-bold leading-tight text-[#071412]">Create your account</h2>
-        <p className="mt-1 text-sm text-[#66736f]">Set up your business workspace.</p>
-      </div>
-
       {initialError && (
         <p className="mb-4 rounded-md border border-danger/25 bg-danger/10 px-3 py-2 text-sm leading-6 text-danger">
           {initialError}

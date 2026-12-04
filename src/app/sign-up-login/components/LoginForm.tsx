@@ -58,11 +58,6 @@ export default function LoginForm({ initialError = '' }: LoginFormProps) {
 
   return (
     <div className="fade-in">
-      <div className="mb-5">
-        <h2 className="text-2xl font-bold leading-tight text-[#071412]">Welcome back</h2>
-        <p className="mt-1 text-sm text-[#66736f]">Sign in to continue to your workspace.</p>
-      </div>
-
       {initialError && (
         <p className="mb-4 rounded-md border border-danger/25 bg-danger/10 px-3 py-2 text-sm leading-6 text-danger">
           {initialError}
