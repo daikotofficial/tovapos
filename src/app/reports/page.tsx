@@ -1215,6 +1215,15 @@ function ReportsContent() {
           }
         )
       : undefined;
+  const allCashierSummary = displayCashierRows.reduce(
+    (summary, row) => ({
+      total: summary.total + row.revenue,
+      cash: summary.cash + (row.cash ?? 0),
+      card: summary.card + (row.card ?? 0),
+      transfer: summary.transfer + (row.transfer ?? 0),
+    }),
+    { total: 0, cash: 0, card: 0, transfer: 0 }
+  );
   const itemizedCashierTenderSummary = cashierDetailSales.reduce(
     (summary, sale) => {
       const amounts = paymentAmountsForSale(sale);
@@ -1239,7 +1248,9 @@ function ReportsContent() {
           card: selectedCashierSummary.card ?? 0,
           transfer: selectedCashierSummary.transfer ?? 0,
         }
-      : itemizedCashierTenderSummary;
+      : cashierId === 'all'
+        ? allCashierSummary
+        : itemizedCashierTenderSummary;
   const cashierOtherTender = Math.max(
     0,
     cashierTenderSummary.total -
@@ -2559,8 +2570,8 @@ function ReportsContent() {
                   ])}
               />
             )}
-            {activeView === 'sales-by-cashier' && cashierId !== 'all' && (
-              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {activeView === 'sales-by-cashier' && (
+              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {[
                   ['Total Sales', cashierTenderSummary.total],
                   ['Cash', cashierTenderSummary.cash],
@@ -2581,7 +2592,9 @@ function ReportsContent() {
                           : formatMoney(Number(amount), settings.currency)}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Exact selected cashier and period
+                      {cashierId === 'all'
+                        ? 'All cashiers in the selected period'
+                        : 'Exact selected cashier and period'}
                     </p>
                   </article>
                 ))}
