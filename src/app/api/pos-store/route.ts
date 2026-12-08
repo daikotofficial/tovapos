@@ -1079,6 +1079,35 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
     return NextResponse.json({ rows: result.rows.map((row) => row.data), limit, offset });
   }
 
+  if (report === 'warehouse-ledger') {
+    appendDateRange(params, 'created_at', values, where);
+    where.push('tenant_id = $1');
+    const warehouseType = params.get('warehouseType')?.trim();
+    const warehouseLocationId = params.get('warehouseLocationId')?.trim();
+    if (warehouseType && warehouseType !== 'all') {
+      values.push(warehouseType);
+      where.push(`entry_type = $${values.length}`);
+    }
+    if (warehouseLocationId && warehouseLocationId !== 'all') {
+      values.push(warehouseLocationId);
+      where.push(`location_id = $${values.length}`);
+    }
+    if (productId) {
+      values.push(productId);
+      where.push(`product_id = $${values.length}`);
+    }
+    values.push(limit, offset);
+    const result = await getPosPool().query(
+      `SELECT id, created_at AS "createdAt", entry_type AS type, product_id AS "productId", product_name AS "productName", sku, batch_lot AS "batchLot", quantity_delta AS "quantityDelta", balance_after AS "balanceAfter", unit, unit_cost AS "unitCost", location_id AS "locationId", performed_by_name AS "performedBy", performed_by_role AS "performedByRole", reason, reference_id AS "referenceId", operation_id AS "operationId", metadata
+       FROM pos_warehouse_ledger
+       WHERE ${where.join(' AND ')}
+       ORDER BY created_at DESC, id DESC
+       LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+    return NextResponse.json({ rows: result.rows, limit, offset });
+  }
+
   if (report === 'customers') {
     values.push(limit, offset);
     const result = await getPosPool().query(
@@ -1440,6 +1469,8 @@ async function getExpensesPage(request: NextRequest, tenantId: string) {
 
 async function getInventoryPage(request: NextRequest, auth: AuthContext) {
   const params = request.nextUrl.searchParams;
+  const sellableOnly = params.get('sellable') === 'true';
+  const branch = auth.user.branch?.trim() || 'Main Store';
   if (params.get('metrics') === 'true') {
     return getInventoryMetrics(request, auth);
   }
@@ -1452,6 +1483,7 @@ async function getInventoryPage(request: NextRequest, auth: AuthContext) {
       FROM pos_tenant_inventory
       WHERE tenant_id = $1
         AND product_status = 'active'
+        ${sellableOnly ? branch === 'Main Store' ? 'AND current_qty > 0' : 'AND EXISTS (SELECT 1 FROM pos_branch_inventory sellable_branch WHERE sellable_branch.tenant_id = pos_tenant_inventory.tenant_id AND sellable_branch.inventory_item_id = pos_tenant_inventory.id AND sellable_branch.branch = $3 AND sellable_branch.current_qty > 0)' : ''}
         AND (
           lower(sku) = lower($2)
           OR lower(coalesce(barcode, '')) = lower($2)
@@ -1473,7 +1505,7 @@ async function getInventoryPage(request: NextRequest, auth: AuthContext) {
         id ASC
       LIMIT 1
       `,
-      [auth.tenantId, scan]
+      sellableOnly && branch !== 'Main Store' ? [auth.tenantId, scan, branch] : [auth.tenantId, scan]
     );
 
     const rows = await overlayInventoryBalances(
@@ -1514,6 +1546,13 @@ async function getInventoryPage(request: NextRequest, auth: AuthContext) {
   const cursor = decodeCursor(params.get('cursor'));
   const values: unknown[] = [auth.tenantId];
   const where: string[] = ['tenant_id = $1', "product_status = 'active'"];
+  if (sellableOnly) {
+    if (branch === 'Main Store') where.push('current_qty > 0');
+    else {
+      values.push(branch);
+      where.push(`EXISTS (SELECT 1 FROM pos_branch_inventory sellable_branch WHERE sellable_branch.tenant_id = pos_tenant_inventory.tenant_id AND sellable_branch.inventory_item_id = pos_tenant_inventory.id AND sellable_branch.branch = $${values.length} AND sellable_branch.current_qty > 0)`);
+    }
+  }
 
   const q = params.get('q')?.trim();
   if (q) {
@@ -1687,7 +1726,8 @@ export async function GET(request: NextRequest) {
         request.nextUrl.searchParams.has('q') ||
         request.nextUrl.searchParams.has('category') ||
         request.nextUrl.searchParams.has('supplier') ||
-        request.nextUrl.searchParams.has('status'))
+        request.nextUrl.searchParams.has('status') ||
+        request.nextUrl.searchParams.has('sellable'))
     ) {
       return await getInventoryPage(request, auth);
     }

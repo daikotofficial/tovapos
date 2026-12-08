@@ -144,13 +144,13 @@ export async function GET(request: NextRequest) {
     const auth = await authFor(request);
     await ensureDefaultLocations(auth.tenantId, auth.user.id, auth.user.name);
     const pool = getPosPool();
-    const [locations, stock, transfers, ledger, audits] = await Promise.all([
+    const [locations, stock, transfers, ledger, audits, metrics] = await Promise.all([
       pool.query(
         `SELECT * FROM pos_warehouse_locations WHERE tenant_id = $1 AND active = true ORDER BY kind, name`,
         [auth.tenantId]
       ),
       pool.query(
-        `SELECT * FROM pos_warehouse_stock WHERE tenant_id = $1 AND quantity > 0 ORDER BY updated_at DESC LIMIT 500`,
+        `SELECT * FROM pos_warehouse_stock WHERE tenant_id = $1 AND quantity > 0 ORDER BY updated_at DESC LIMIT 100`,
         [auth.tenantId]
       ),
       pool.query(
@@ -158,14 +158,25 @@ export async function GET(request: NextRequest) {
         [auth.tenantId]
       ),
       pool.query(
-        `SELECT * FROM pos_warehouse_ledger WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC LIMIT 500`,
+        `SELECT * FROM pos_warehouse_ledger WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20`,
         [auth.tenantId]
       ),
       pool.query(
         `SELECT id, action, entity_type AS "entityType", entity_id AS "entityId", operation_id AS "operationId", user_id AS "userId", metadata, before_data AS "beforeData", after_data AS "afterData", created_at AS "createdAt"
          FROM pos_audit_log
          WHERE tenant_id=$1 AND entity_type LIKE 'warehouse%'
-         ORDER BY created_at DESC, id DESC LIMIT 500`,
+         ORDER BY created_at DESC, id DESC LIMIT 20`,
+        [auth.tenantId]
+      ),
+      pool.query(
+        `SELECT
+           count(*) FILTER (WHERE quantity > 0)::bigint AS stock_lines,
+           count(DISTINCT product_id) FILTER (WHERE quantity > 0)::bigint AS products,
+           coalesce(sum(quantity), 0)::float8 AS units,
+           coalesce(sum(quantity * unit_cost), 0)::float8 AS cost_value,
+           count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date < current_date AND quantity > 0)::bigint AS expired_lines
+         FROM pos_warehouse_stock
+         WHERE tenant_id = $1`,
         [auth.tenantId]
       ),
     ]);
@@ -175,6 +186,13 @@ export async function GET(request: NextRequest) {
       transfers: transfers.rows.map((row) => row.data as WarehouseTransfer),
       ledger: ledger.rows.map(ledgerFromRow),
       audits: audits.rows,
+      metrics: {
+        stockLines: Number(metrics.rows[0]?.stock_lines ?? 0),
+        products: Number(metrics.rows[0]?.products ?? 0),
+        units: Number(metrics.rows[0]?.units ?? 0),
+        costValue: Number(metrics.rows[0]?.cost_value ?? 0),
+        expiredLines: Number(metrics.rows[0]?.expired_lines ?? 0),
+      },
     });
   } catch (error) {
     return errorResponse(error);
@@ -443,8 +461,19 @@ export async function POST(request: NextRequest) {
           (total, line) => total + positive(line.quantity, 'Output quantity'),
           0
         );
+        const totalInputQuantity = inputLines.reduce(
+          (total, line) => total + positive(line.quantity, 'Input quantity'),
+          0
+        );
         const processingCost = nonNegative(body.processingCost ?? 0, 'Processing cost');
         const lossQuantity = nonNegative(body.lossQuantity ?? 0, 'Loss quantity');
+        if (totalOutputQuantity + lossQuantity > totalInputQuantity) {
+          throw new HttpError(
+            400,
+            'Output plus recorded loss cannot exceed the consumed input quantity',
+            'INVALID_PROCESSING_YIELD'
+          );
+        }
         let totalInputCost = 0;
         const auditInputs: Record<string, unknown>[] = [];
         for (const input of inputLines) {
@@ -1196,7 +1225,7 @@ export async function POST(request: NextRequest) {
           }
           if (accepted === 0 && rejected > 0) {
             await client.query(
-              `INSERT INTO pos_warehouse_ledger (tenant_id,operation_id,reference_id,location_id,product_id,product_name,sku,batch_lot,entry_type,quantity_delta,balance_after,unit,unit_cost,performed_by,performed_by_name,performed_by_role,reason,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'rejection',0,0,$9,$10,$11,$12,$13,$14,$15::jsonb)`,
+              `INSERT INTO pos_warehouse_ledger (tenant_id,operation_id,reference_id,location_id,product_id,product_name,sku,batch_lot,entry_type,quantity_delta,balance_after,unit,unit_cost,performed_by,performed_by_name,performed_by_role,reason,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'rejection',0,0,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)`,
               [
                 auth.tenantId,
                 opId,
@@ -1206,6 +1235,7 @@ export async function POST(request: NextRequest) {
                 line.productName,
                 line.sku,
                 line.batchLot,
+                0,
                 line.unit,
                 line.unitCost,
                 auth.user.id,

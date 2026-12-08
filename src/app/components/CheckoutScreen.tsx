@@ -199,7 +199,7 @@ export default function CheckoutScreen() {
 
     let cancelled = false;
     const timeout = window.setTimeout(() => {
-      void loadInventoryPage({ q: query, limit: 8 })
+      void loadInventoryPage({ q: query, limit: 8, sellable: true })
         .then((result) => {
           if (cancelled) return;
           setSearchSuggestions(

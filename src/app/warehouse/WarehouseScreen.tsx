@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, ClipboardList, Plus, RefreshCw, Warehouse } from 'lucide-react';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
+import NiceSelect from '@/components/ui/NiceSelect';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import type {
   WarehouseLedgerEntry,
@@ -21,6 +22,7 @@ type WarehousePayload = {
   transfers: WarehouseTransfer[];
   ledger: WarehouseLedgerEntry[];
   audits: WarehouseAudit[];
+  metrics: { stockLines: number; products: number; units: number; costValue: number; expiredLines: number };
 };
 
 type WarehouseAudit = {
@@ -50,6 +52,7 @@ export default function WarehouseScreen() {
     transfers: [],
     ledger: [],
     audits: [],
+    metrics: { stockLines: 0, products: 0, units: 0, costValue: 0, expiredLines: 0 },
   });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -97,7 +100,16 @@ export default function WarehouseScreen() {
   };
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(timer);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, 15000);
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const warehouses = payload.locations.filter((location) => location.kind === 'warehouse');
@@ -290,7 +302,7 @@ export default function WarehouseScreen() {
           <RefreshCw size={15} /> Refresh
         </button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Locations</p>
           <p className="mt-1 text-2xl font-bold">{payload.locations.length}</p>
@@ -299,11 +311,13 @@ export default function WarehouseScreen() {
           <p className="text-xs text-muted-foreground">Warehouse stock lines</p>
           <p className="mt-1 text-2xl font-bold">
             {
-              payload.stock.filter((item) =>
-                warehouses.some((location) => location.id === item.locationId)
-              ).length
+              payload.metrics.stockLines
             }
           </p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Warehouse units</p>
+          <p className="mt-1 text-2xl font-bold">{payload.metrics.units}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Open transfers</p>
@@ -346,14 +360,11 @@ export default function WarehouseScreen() {
             </label>
             <label className="text-xs font-semibold">
               Type
-              <select
-                className={input}
+              <NiceSelect
                 value={locationKind}
-                onChange={(event) => setLocationKind(event.target.value as 'warehouse' | 'store')}
-              >
-                <option value="store">Selling store</option>
-                <option value="warehouse">Warehouse</option>
-              </select>
+                onChange={setLocationKind}
+                options={[{ value: 'store', label: 'Selling store' }, { value: 'warehouse', label: 'Warehouse' }]}
+              />
             </label>
             <label className="text-xs font-semibold">
               Branch name
@@ -387,32 +398,21 @@ export default function WarehouseScreen() {
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-semibold">
                 Warehouse
-                <select
-                  className={input}
+                <NiceSelect
                   value={warehouseId}
-                  onChange={(event) => setWarehouseId(event.target.value)}
-                >
-                  {warehouses.map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setWarehouseId}
+                  placeholder="Select warehouse"
+                  options={warehouses.map((location) => ({ value: location.id, label: location.name }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Product
-                <select
-                  className={input}
+                <NiceSelect
                   value={productId}
-                  onChange={(event) => setProductId(event.target.value)}
-                >
-                  <option value="">Select product</option>
-                  {inventory.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.sku}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setProductId}
+                  placeholder="Select product"
+                  options={inventory.map((item) => ({ value: item.id, label: `${item.name} · ${item.sku}` }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Quantity
@@ -495,46 +495,30 @@ export default function WarehouseScreen() {
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-semibold">
                 From
-                <select
-                  className={input}
+                <NiceSelect
                   value={fromLocationId}
-                  onChange={(event) => setFromLocationId(event.target.value)}
-                >
-                  {warehouses.map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setFromLocationId}
+                  placeholder="Select source warehouse"
+                  options={warehouses.map((location) => ({ value: location.id, label: location.name }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 To
-                <select
-                  className={input}
+                <NiceSelect
                   value={toLocationId}
-                  onChange={(event) => setToLocationId(event.target.value)}
-                >
-                  {stores.map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setToLocationId}
+                  placeholder="Select destination store"
+                  options={stores.map((location) => ({ value: location.id, label: location.name }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Product
-                <select
-                  className={input}
+                <NiceSelect
                   value={transferProductId}
-                  onChange={(event) => setTransferProductId(event.target.value)}
-                >
-                  <option value="">Select product</option>
-                  {inventory.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.sku}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTransferProductId}
+                  placeholder="Select product"
+                  options={inventory.map((item) => ({ value: item.id, label: `${item.name} · ${item.sku}` }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Quantity
@@ -588,18 +572,12 @@ export default function WarehouseScreen() {
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-xs font-semibold">
                 Input product
-                <select
-                  className={input}
+                <NiceSelect
                   value={inputProductId}
-                  onChange={(event) => setInputProductId(event.target.value)}
-                >
-                  <option value="">Select input</option>
-                  {inventory.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setInputProductId}
+                  placeholder="Select input"
+                  options={inventory.map((item) => ({ value: item.id, label: item.name }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Input batch / lot
@@ -624,18 +602,12 @@ export default function WarehouseScreen() {
               </label>
               <label className="text-xs font-semibold">
                 Output product
-                <select
-                  className={input}
+                <NiceSelect
                   value={outputProductId}
-                  onChange={(event) => setOutputProductId(event.target.value)}
-                >
-                  <option value="">Select output</option>
-                  {inventory.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setOutputProductId}
+                  placeholder="Select output"
+                  options={inventory.map((item) => ({ value: item.id, label: item.name }))}
+                />
               </label>
               <label className="text-xs font-semibold">
                 Output batch / lot
@@ -786,7 +758,7 @@ export default function WarehouseScreen() {
       <section className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-2">
           <Warehouse size={16} className="text-primary" />
-          <h3 className="font-bold">Warehouse audit ledger</h3>
+          <h3 className="font-bold">Recent warehouse activity</h3>
         </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-xs">
@@ -840,7 +812,7 @@ export default function WarehouseScreen() {
       <section className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-2">
           <ClipboardList size={16} className="text-primary" />
-          <h3 className="font-bold">Warehouse operation history</h3>
+          <h3 className="font-bold">Recent operation history</h3>
         </div>
         <div className="mt-4 space-y-2">
           {payload.audits.map((audit) => (

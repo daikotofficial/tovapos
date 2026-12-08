@@ -118,6 +118,7 @@ export interface InventoryPageInput {
   limit?: number;
   includeTotal?: boolean;
   expiryAlertDays?: number;
+  sellable?: boolean;
   signal?: AbortSignal;
 }
 
@@ -621,7 +622,8 @@ export async function loadInventoryPage(
         !input.supplier || input.supplier === 'all' || item.supplier === input.supplier;
       const matchesStatus =
         !input.status || input.status === 'all' || item.stockStatus === input.status;
-      return matchesQuery && matchesCategory && matchesSupplier && matchesStatus;
+      const matchesSellable = !input.sellable || item.currentQty > 0;
+      return matchesQuery && matchesCategory && matchesSupplier && matchesStatus && matchesSellable;
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const limit = Math.max(1, Math.min(500, Math.floor(input.limit ?? 100)));
@@ -798,6 +800,8 @@ export async function loadReportRows<T = unknown>(input: {
   cashierId?: string;
   cashierName?: string;
   productId?: string;
+  warehouseType?: string;
+  warehouseLocationId?: string;
   limit?: number;
   offset?: number;
   requireServer?: boolean;
@@ -811,6 +815,8 @@ export async function loadReportRows<T = unknown>(input: {
         cashierId: input.cashierId,
         cashierName: input.cashierName,
         productId: input.productId,
+        warehouseType: input.warehouseType,
+        warehouseLocationId: input.warehouseLocationId,
         limit: input.limit ?? 100,
         offset: input.offset ?? 0,
       });

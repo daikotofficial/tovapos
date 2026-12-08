@@ -52,6 +52,7 @@ import type {
   StockMovement,
   TovaUser,
   Vendor,
+  WarehouseLocation,
 } from '@/lib/pos/types';
 import { toast } from 'sonner';
 
@@ -196,6 +197,12 @@ const reports: { id: ReportView; label: string; description: string; icon: React
     id: 'stock-ledger',
     label: 'Stock Ledger',
     description: 'Auditable item movements from sales and adjustments',
+    icon: History,
+  },
+  {
+    id: 'warehouse-ledger',
+    label: 'Warehouse Movements',
+    description: 'Receipts, releases, transfers, acceptances, rejections, and warehouse balances',
     icon: History,
   },
   {
@@ -380,6 +387,8 @@ function reportRequestKey(input: {
   cashierId?: string;
   cashierName?: string;
   productId?: string;
+  warehouseType?: string;
+  warehouseLocationId?: string;
 }): string {
   // Build the key in one fixed field order. JSON.stringify preserves insertion
   // order, so stringifying differently constructed objects caused identical
@@ -393,6 +402,8 @@ function reportRequestKey(input: {
     cashierId: input.cashierId ?? '',
     cashierName: input.cashierName ?? '',
     productId: input.productId ?? '',
+    warehouseType: input.warehouseType ?? '',
+    warehouseLocationId: input.warehouseLocationId ?? '',
   });
 }
 
@@ -403,6 +414,8 @@ async function loadCompleteReportRows<T = unknown>(input: {
   cashierId?: string;
   cashierName?: string;
   productId?: string;
+  warehouseType?: string;
+  warehouseLocationId?: string;
 }): Promise<T[]> {
   const rows: T[] = [];
   let offset = 0;
@@ -703,6 +716,9 @@ function ReportsContent() {
   const [draftCashierId, setDraftCashierId] = useState('all');
   const [draftCashierName, setDraftCashierName] = useState('');
   const [inventoryCategory, setInventoryCategory] = useState('all');
+  const [warehouseType, setWarehouseType] = useState('all');
+  const [warehouseLocationId, setWarehouseLocationId] = useState('all');
+  const [warehouseLocations, setWarehouseLocations] = useState<WarehouseLocation[]>([]);
   const [salesMetrics, setSalesMetrics] = useState<SalesMetrics | null>(null);
   const [inventoryMetrics, setInventoryMetrics] = useState<InventoryMetrics | null>(null);
   const [serverReportRows, setServerReportRows] = useState<Record<string, unknown[]>>({});
@@ -736,6 +752,10 @@ function ReportsContent() {
     setDraftCashierId('all');
     setDraftCashierName('');
     setInventoryCategory('all');
+    setWarehouseType('all');
+    setWarehouseLocationId('all');
+    setWarehouseType('all');
+    setWarehouseLocationId('all');
     setReportCashiers([]);
     setReportSettings(null);
     setReportCashierTenantId('');
@@ -772,6 +792,22 @@ function ReportsContent() {
       window.clearTimeout(timeout);
     };
   }, [activeView, productSearch, selectedProduct]);
+
+  useEffect(() => {
+    if (activeView !== 'warehouse-ledger') return;
+    let cancelled = false;
+    void fetch('/api/warehouse', { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((payload: { locations?: WarehouseLocation[] }) => {
+        if (!cancelled) setWarehouseLocations(payload.locations ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setWarehouseLocations([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, reportRefreshToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -861,6 +897,7 @@ function ReportsContent() {
           'audit',
           'input-vat',
           'stock-ledger',
+          'warehouse-ledger',
           'customers',
           'inventory',
           'suppliers',
@@ -897,6 +934,8 @@ function ReportsContent() {
                 activeView === 'sales-by-product' && selectedProduct
                   ? selectedProduct.id
                   : undefined,
+              warehouseType: activeView === 'warehouse-ledger' ? warehouseType : undefined,
+              warehouseLocationId: activeView === 'warehouse-ledger' ? warehouseLocationId : undefined,
             };
             return {
               report,
@@ -941,6 +980,8 @@ function ReportsContent() {
     reportRefreshToken,
     selectedProduct,
     tenant?.id,
+    warehouseLocationId,
+    warehouseType,
   ]);
 
   useEffect(() => {
@@ -1068,6 +1109,21 @@ function ReportsContent() {
   const serverVoidedRows = (serverReportRows.voided ?? []) as SaleTransaction[];
   const serverInputVatRows = (serverReportRows['input-vat'] ?? []) as InputVatRecord[];
   const serverStockMovementRows = (serverReportRows['stock-ledger'] ?? []) as StockMovement[];
+  const serverWarehouseRows = (serverReportRows['warehouse-ledger'] ?? []) as Array<{
+    createdAt: string;
+    type: string;
+    productName: string;
+    sku: string;
+    batchLot: string;
+    quantityDelta: number;
+    balanceAfter: number;
+    unit: string;
+    performedBy: string;
+    performedByRole: string;
+    reason: string;
+    referenceId: string;
+    locationId: string;
+  }>;
   const serverCustomerRows = (serverReportRows.customers ?? []) as Array<
     Customer & { creditDue: number }
   >;
@@ -1084,6 +1140,7 @@ function ReportsContent() {
         to: range.preset === 'all' ? undefined : range.to,
         ...(report === 'sales-by-cashier-detail' ? { cashierId, cashierName } : {}),
         ...(productId ? { productId } : {}),
+        ...(report === 'warehouse-ledger' ? { warehouseType, warehouseLocationId } : {}),
       };
       return (
         Object.prototype.hasOwnProperty.call(serverReportRows, report) &&
@@ -1096,6 +1153,8 @@ function ReportsContent() {
       range.from,
       range.preset,
       range.to,
+      warehouseLocationId,
+      warehouseType,
       serverReportKeys,
       serverReportRows,
       tenant?.id,
@@ -1273,6 +1332,7 @@ function ReportsContent() {
   const displayRefundRows = hasServerRows('refunds') ? serverRefundRows : [];
   const displayVoidedRows = hasServerRows('voided') ? serverVoidedRows : [];
   const displayStockMovementRows = hasServerRows('stock-ledger') ? serverStockMovementRows : [];
+  const displayWarehouseRows = hasServerRows('warehouse-ledger') ? serverWarehouseRows : [];
   const displayCustomerRows = hasServerRows('customers') ? serverCustomerRows : [];
   const displayInventoryRows = hasServerRows('inventory')
     ? serverInventoryRows.filter(
@@ -2151,6 +2211,42 @@ function ReportsContent() {
                       />
                     </label>
                   )}
+                  {activeView === 'warehouse-ledger' && (
+                    <>
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                          Warehouse event
+                        </span>
+                        <NiceSelect
+                          value={warehouseType}
+                          onChange={setWarehouseType}
+                          options={[
+                            { value: 'all', label: 'All warehouse events' },
+                            { value: 'receipt', label: 'Items received' },
+                            { value: 'dispatch', label: 'Items released' },
+                            { value: 'transfer-receipt', label: 'Items accepted at destination' },
+                            { value: 'rejection', label: 'Rejected or missing' },
+                            { value: 'processing-input', label: 'Processing consumed' },
+                            { value: 'processing-output', label: 'Processing produced' },
+                            { value: 'adjustment', label: 'Warehouse adjustments' },
+                          ]}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                          Location
+                        </span>
+                        <NiceSelect
+                          value={warehouseLocationId}
+                          onChange={setWarehouseLocationId}
+                          options={[
+                            { value: 'all', label: 'All locations' },
+                            ...warehouseLocations.map((location) => ({ value: location.id, label: location.name })),
+                          ]}
+                        />
+                      </label>
+                    </>
+                  )}
                   <label className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                       {activeView === 'sales-by-cashier'
@@ -2517,6 +2613,28 @@ function ReportsContent() {
                   movement.reason,
                   movement.createdBy,
                   movement.syncStatus,
+                ])}
+              />
+            )}
+
+            {activeView === 'warehouse-ledger' && (
+              <ReportTable
+                title="Warehouse movement report"
+                subtitle="Authoritative warehouse receipts, releases, transfer acceptance, rejections, processing, and adjustments"
+                headers={['Date', 'Event', 'Product', 'SKU', 'Batch / lot', 'Change', 'Balance', 'Location', 'Reference', 'Performed by', 'Reason']}
+                empty="No warehouse movements match the selected filters."
+                rows={displayWarehouseRows.map((entry) => [
+                  new Date(entry.createdAt).toLocaleString(),
+                  entry.type.replaceAll('-', ' '),
+                  entry.productName,
+                  entry.sku,
+                  entry.batchLot,
+                  `${entry.quantityDelta > 0 ? '+' : ''}${entry.quantityDelta} ${entry.unit}`,
+                  `${entry.balanceAfter} ${entry.unit}`,
+                  warehouseLocations.find((location) => location.id === entry.locationId)?.name ?? entry.locationId,
+                  entry.referenceId,
+                  `${entry.performedBy} (${entry.performedByRole})`,
+                  entry.reason,
                 ])}
               />
             )}
