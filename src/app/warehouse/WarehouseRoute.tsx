@@ -20,6 +20,15 @@ const pageCopy: Record<WarehouseView, { title: string; subtitle: string }> = {
     title: 'Release and receive transfers',
     subtitle: 'Approve, dispatch, and confirm transfers into selling stores',
   },
+  approvals: {
+    title: 'Inventory House approvals',
+    subtitle:
+      'Authorize releases and accept dispatched stock into POS with complete product metadata',
+  },
+  products: {
+    title: 'Warehouse product list',
+    subtitle: 'Manage the separate product catalog used for warehouse receiving',
+  },
   locations: {
     title: 'Warehouse locations',
     subtitle: 'Manage warehouses, selling stores, branches, and location access',

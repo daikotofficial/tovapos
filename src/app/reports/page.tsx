@@ -935,7 +935,8 @@ function ReportsContent() {
                   ? selectedProduct.id
                   : undefined,
               warehouseType: activeView === 'warehouse-ledger' ? warehouseType : undefined,
-              warehouseLocationId: activeView === 'warehouse-ledger' ? warehouseLocationId : undefined,
+              warehouseLocationId:
+                activeView === 'warehouse-ledger' ? warehouseLocationId : undefined,
             };
             return {
               report,
@@ -1111,10 +1112,10 @@ function ReportsContent() {
   const serverStockMovementRows = (serverReportRows['stock-ledger'] ?? []) as StockMovement[];
   const serverWarehouseRows = (serverReportRows['warehouse-ledger'] ?? []) as Array<{
     createdAt: string;
+    receivedDate?: string;
     type: string;
     productName: string;
     sku: string;
-    batchLot: string;
     quantityDelta: number;
     balanceAfter: number;
     unit: string;
@@ -1123,6 +1124,7 @@ function ReportsContent() {
     reason: string;
     referenceId: string;
     locationId: string;
+    metadata?: Record<string, unknown>;
   }>;
   const serverCustomerRows = (serverReportRows.customers ?? []) as Array<
     Customer & { creditDue: number }
@@ -1340,7 +1342,10 @@ function ReportsContent() {
       )
     : [];
   const inventoryCategories = Array.from(
-    new Set([...(settings.productCategories ?? []), ...serverInventoryRows.map((item) => item.category)])
+    new Set([
+      ...(settings.productCategories ?? []),
+      ...serverInventoryRows.map((item) => item.category),
+    ])
   )
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
@@ -1932,12 +1937,12 @@ function ReportsContent() {
         exportRows = completeInventory
           .filter((item) => inventoryCategory === 'all' || item.category === inventoryCategory)
           .map((item) => [
-          item.name,
-          item.sku,
-          item.category,
-          item.currentQty.toString(),
-          item.unitCost.toFixed(2),
-          item.sellingPrice.toFixed(2),
+            item.name,
+            item.sku,
+            item.category,
+            item.currentQty.toString(),
+            item.unitCost.toFixed(2),
+            item.sellingPrice.toFixed(2),
           ]);
       } catch (error) {
         console.error('Failed to load complete inventory report rows', error);
@@ -1978,13 +1983,15 @@ function ReportsContent() {
     const reportLabel = activeReport?.label ?? activeView;
     const reportTitle = `${reportLabel} Report`;
     const generatedAt = new Date().toLocaleString();
-    const categorySuffix = activeView === 'inventory' && inventoryCategory !== 'all'
-      ? `-${inventoryCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-      : '';
+    const categorySuffix =
+      activeView === 'inventory' && inventoryCategory !== 'all'
+        ? `-${inventoryCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+        : '';
     const baseName = `${exportTable.filename}${categorySuffix}-${range.from || 'all'}-${range.to || 'today'}`;
-    const exportScopeLabel = activeView === 'inventory' && inventoryCategory !== 'all'
-      ? `${rangeLabel} · Category: ${inventoryCategory}`
-      : rangeLabel;
+    const exportScopeLabel =
+      activeView === 'inventory' && inventoryCategory !== 'all'
+        ? `${rangeLabel} · Category: ${inventoryCategory}`
+        : rangeLabel;
     const metadataRows = [
       ['Organization', settings.businessName || 'TOVAPOS'],
       ['Report', reportTitle],
@@ -2003,7 +2010,7 @@ function ReportsContent() {
           {
             organization: settings.businessName || 'TOVAPOS',
             report: reportTitle,
-        range: exportScopeLabel,
+            range: exportScopeLabel,
             currency: settings.currency,
             generatedAt: new Date().toISOString(),
             headers: exportTable.headers,
@@ -2189,7 +2196,10 @@ function ReportsContent() {
                         onChange={setInventoryCategory}
                         options={[
                           { value: 'all', label: 'All categories' },
-                          ...inventoryCategories.map((category) => ({ value: category, label: category })),
+                          ...inventoryCategories.map((category) => ({
+                            value: category,
+                            label: category,
+                          })),
                         ]}
                       />
                     </label>
@@ -2228,6 +2238,8 @@ function ReportsContent() {
                             { value: 'rejection', label: 'Rejected or missing' },
                             { value: 'processing-input', label: 'Processing consumed' },
                             { value: 'processing-output', label: 'Processing produced' },
+                            { value: 'processing-loss', label: 'Loss due to processing' },
+                            { value: 'processing-offcut', label: 'Off-cut recorded' },
                             { value: 'adjustment', label: 'Warehouse adjustments' },
                           ]}
                         />
@@ -2241,7 +2253,10 @@ function ReportsContent() {
                           onChange={setWarehouseLocationId}
                           options={[
                             { value: 'all', label: 'All locations' },
-                            ...warehouseLocations.map((location) => ({ value: location.id, label: location.name })),
+                            ...warehouseLocations.map((location) => ({
+                              value: location.id,
+                              label: location.name,
+                            })),
                           ]}
                         />
                       </label>
@@ -2621,17 +2636,34 @@ function ReportsContent() {
               <ReportTable
                 title="Warehouse movement report"
                 subtitle="Authoritative warehouse receipts, releases, transfer acceptance, rejections, processing, and adjustments"
-                headers={['Date', 'Event', 'Product', 'SKU', 'Batch / lot', 'Change', 'Balance', 'Location', 'Reference', 'Performed by', 'Reason']}
+                headers={[
+                  'Event date',
+                  'Date received',
+                  'Event',
+                  'Product',
+                  'SKU',
+                  'Change',
+                  'Balance',
+                  'Location',
+                  'Reference',
+                  'Performed by',
+                  'Reason',
+                ]}
                 empty="No warehouse movements match the selected filters."
                 rows={displayWarehouseRows.map((entry) => [
                   new Date(entry.createdAt).toLocaleString(),
+                  entry.receivedDate || '—',
                   entry.type.replaceAll('-', ' '),
                   entry.productName,
                   entry.sku,
-                  entry.batchLot,
-                  `${entry.quantityDelta > 0 ? '+' : ''}${entry.quantityDelta} ${entry.unit}`,
+                  entry.type === 'processing-loss'
+                    ? `Recorded: ${String(entry.metadata?.lossQuantity ?? 0)} ${String(entry.metadata?.lossUnit ?? entry.unit)}`
+                    : entry.type === 'processing-offcut'
+                      ? `Recorded: ${String(entry.metadata?.offcutQuantity ?? 0)} ${String(entry.metadata?.offcutUnit ?? entry.unit)}`
+                      : `${entry.quantityDelta > 0 ? '+' : ''}${entry.quantityDelta} ${entry.unit}`,
                   `${entry.balanceAfter} ${entry.unit}`,
-                  warehouseLocations.find((location) => location.id === entry.locationId)?.name ?? entry.locationId,
+                  warehouseLocations.find((location) => location.id === entry.locationId)?.name ??
+                    entry.locationId,
                   entry.referenceId,
                   `${entry.performedBy} (${entry.performedByRole})`,
                   entry.reason,
@@ -3032,7 +3064,10 @@ function ReportsContent() {
                 empty="No expiring products."
                 rows={displayInventoryRows
                   .filter((item) =>
-                    isExpiringSoon(item.expiryDate, Math.max(0, Number(settings.expiryAlertDays) || 30))
+                    isExpiringSoon(
+                      item.expiryDate,
+                      Math.max(0, Number(settings.expiryAlertDays) || 30)
+                    )
                   )
                   .map((item) => [
                     item.name,

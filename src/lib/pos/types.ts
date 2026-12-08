@@ -356,6 +356,16 @@ export interface WarehouseLocation {
   createdBy: string;
 }
 
+export interface WarehouseProduct {
+  id: string;
+  name: string;
+  sku: string;
+  unitOfMeasurement: string;
+  active: boolean;
+  createdAt: string;
+  createdBy: string;
+}
+
 export interface WarehouseStock {
   id: string;
   locationId: string;
@@ -368,6 +378,7 @@ export interface WarehouseStock {
   unitCost: number;
   sellingPrice?: number;
   expiryDate?: string;
+  receivedDate: string;
   state: WarehouseStockState;
   sourceType: WarehouseStockSource;
   updatedAt: string;
@@ -375,6 +386,7 @@ export interface WarehouseStock {
 
 export interface WarehouseTransferLine {
   id: string;
+  stockId?: string;
   productId: string;
   productName: string;
   sku: string;
@@ -387,6 +399,7 @@ export interface WarehouseTransferLine {
   unitCost: number;
   sellingPrice?: number;
   expiryDate?: string;
+  receivedDate?: string;
   notes?: string;
 }
 
@@ -401,10 +414,14 @@ export interface WarehouseTransfer {
   requestedAt: string;
   approvedBy?: string;
   approvedAt?: string;
+  approvalNote?: string;
   dispatchedBy?: string;
   dispatchedAt?: string;
   receivedBy?: string;
   receivedAt?: string;
+  finalApprovalNote?: string;
+  finalApprovedBy?: string;
+  finalApprovedAt?: string;
   notes?: string;
 }
 
@@ -413,6 +430,7 @@ export type WarehouseLedgerEntryType =
   | 'processing-input'
   | 'processing-output'
   | 'processing-loss'
+  | 'processing-offcut'
   | 'reserve'
   | 'release'
   | 'dispatch'
@@ -435,6 +453,7 @@ export interface WarehouseLedgerEntry {
   balanceAfter: number;
   unit: string;
   unitCost: number;
+  receivedDate?: string;
   performedBy: string;
   performedByUserId: string;
   performedByRole: UserRole;

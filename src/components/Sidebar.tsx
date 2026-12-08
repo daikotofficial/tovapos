@@ -31,6 +31,7 @@ import {
   Warehouse,
   Barcode,
   RotateCcw,
+  CheckCircle2,
 } from 'lucide-react';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import { Permission } from '@/lib/pos/types';
@@ -158,13 +159,31 @@ const navItems: NavItem[] = [
     order: 4,
   },
   {
+    id: 'nav-warehouse-approvals',
+    label: 'Approvals',
+    href: '/warehouse/approvals',
+    icon: CheckCircle2,
+    group: 'Inventory House',
+    permission: 'warehouse-approve',
+    order: 5,
+  },
+  {
+    id: 'nav-warehouse-products',
+    label: 'Products',
+    href: '/warehouse/products',
+    icon: Boxes,
+    group: 'Inventory House',
+    permission: 'warehouse-receive',
+    order: 6,
+  },
+  {
     id: 'nav-warehouse-locations',
     label: 'Locations',
     href: '/warehouse/locations',
     icon: Warehouse,
     group: 'Inventory House',
     permission: 'warehouse-view',
-    order: 5,
+    order: 7,
   },
   {
     id: 'nav-warehouse-reports',
@@ -173,7 +192,7 @@ const navItems: NavItem[] = [
     icon: TrendingUp,
     group: 'Inventory House',
     permission: 'reports',
-    order: 6,
+    order: 8,
   },
   {
     id: 'nav-reservations',

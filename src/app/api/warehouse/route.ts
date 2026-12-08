@@ -4,6 +4,7 @@ import type {
   InventoryItem,
   WarehouseLedgerEntry,
   WarehouseLocation,
+  WarehouseProduct,
   WarehouseStock,
   WarehouseTransfer,
   WarehouseTransferLine,
@@ -15,6 +16,7 @@ import {
   validateReceiptQuantities,
 } from '@/lib/pos/warehouse-rules.mjs';
 import { getPosPool } from '@/lib/server/pos-db';
+import { isCommonUnit } from '@/lib/pos/units';
 import {
   assertSameOrigin,
   assertTenantActive,
@@ -76,6 +78,18 @@ function locationFromRow(row: Record<string, unknown>): WarehouseLocation {
   };
 }
 
+function warehouseProductFromRow(row: Record<string, unknown>): WarehouseProduct {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    sku: String(row.sku),
+    unitOfMeasurement: String(row.unit_of_measurement),
+    active: Boolean(row.active),
+    createdAt: new Date(String(row.created_at)).toISOString(),
+    createdBy: String(row.created_by),
+  };
+}
+
 function stockFromRow(row: Record<string, unknown>): WarehouseStock {
   return {
     id: String(row.id),
@@ -89,6 +103,7 @@ function stockFromRow(row: Record<string, unknown>): WarehouseStock {
     unitCost: Number(row.unit_cost),
     sellingPrice: row.selling_price == null ? undefined : Number(row.selling_price),
     expiryDate: row.expiry_date ? String(row.expiry_date).slice(0, 10) : undefined,
+    receivedDate: String(row.received_date).slice(0, 10),
     state: row.state as WarehouseStock['state'],
     sourceType: (row.source_type || 'received') as WarehouseStock['sourceType'],
     updatedAt: new Date(String(row.updated_at)).toISOString(),
@@ -110,6 +125,7 @@ function ledgerFromRow(row: Record<string, unknown>): WarehouseLedgerEntry {
     balanceAfter: Number(row.balance_after),
     unit: String(row.unit),
     unitCost: Number(row.unit_cost),
+    receivedDate: row.received_date ? String(row.received_date).slice(0, 10) : undefined,
     performedBy: String(row.performed_by_name),
     performedByUserId: String(row.performed_by),
     performedByRole: row.performed_by_role as WarehouseLedgerEntry['performedByRole'],
@@ -145,32 +161,37 @@ export async function GET(request: NextRequest) {
     const auth = await authFor(request);
     await ensureDefaultLocations(auth.tenantId, auth.user.id, auth.user.name);
     const pool = getPosPool();
-    const [locations, stock, transfers, ledger, audits, metrics] = await Promise.all([
-      pool.query(
-        `SELECT * FROM pos_warehouse_locations WHERE tenant_id = $1 ORDER BY active DESC, kind, name`,
-        [auth.tenantId]
-      ),
-      pool.query(
-        `SELECT * FROM pos_warehouse_stock WHERE tenant_id = $1 AND quantity > 0 ORDER BY updated_at DESC LIMIT 100`,
-        [auth.tenantId]
-      ),
-      pool.query(
-        `SELECT data FROM pos_warehouse_transfers WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200`,
-        [auth.tenantId]
-      ),
-      pool.query(
-        `SELECT * FROM pos_warehouse_ledger WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20`,
-        [auth.tenantId]
-      ),
-      pool.query(
-        `SELECT id, action, entity_type AS "entityType", entity_id AS "entityId", operation_id AS "operationId", user_id AS "userId", metadata, before_data AS "beforeData", after_data AS "afterData", created_at AS "createdAt"
+    const [locations, warehouseProducts, stock, transfers, ledger, audits, metrics] =
+      await Promise.all([
+        pool.query(
+          `SELECT * FROM pos_warehouse_locations WHERE tenant_id = $1 ORDER BY active DESC, kind, name`,
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT * FROM pos_warehouse_products WHERE tenant_id=$1 ORDER BY active DESC, lower(name), lower(sku)`,
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT * FROM pos_warehouse_stock WHERE tenant_id = $1 AND quantity > 0 ORDER BY updated_at DESC LIMIT 100`,
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT data FROM pos_warehouse_transfers WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200`,
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT * FROM pos_warehouse_ledger WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20`,
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT id, action, entity_type AS "entityType", entity_id AS "entityId", operation_id AS "operationId", user_id AS "userId", metadata, before_data AS "beforeData", after_data AS "afterData", created_at AS "createdAt"
          FROM pos_audit_log
          WHERE tenant_id=$1 AND entity_type LIKE 'warehouse%'
          ORDER BY created_at DESC, id DESC LIMIT 20`,
-        [auth.tenantId]
-      ),
-      pool.query(
-        `SELECT
+          [auth.tenantId]
+        ),
+        pool.query(
+          `SELECT
            count(*) FILTER (WHERE quantity > 0)::bigint AS stock_lines,
            count(DISTINCT product_id) FILTER (WHERE quantity > 0)::bigint AS products,
            coalesce(sum(quantity), 0)::float8 AS units,
@@ -178,9 +199,9 @@ export async function GET(request: NextRequest) {
            count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date < current_date AND quantity > 0)::bigint AS expired_lines
          FROM pos_warehouse_stock
          WHERE tenant_id = $1`,
-        [auth.tenantId]
-      ),
-    ]);
+          [auth.tenantId]
+        ),
+      ]);
     const locationList = locations.rows.map(locationFromRow);
     const locationById = new Map(locationList.map((location) => [location.id, location]));
     const privileged = ['owner', 'super-admin', 'manager'].includes(auth.user.role);
@@ -193,6 +214,7 @@ export async function GET(request: NextRequest) {
       });
     return NextResponse.json({
       locations: locationList,
+      warehouseProducts: warehouseProducts.rows.map(warehouseProductFromRow),
       stock: stock.rows.map(stockFromRow),
       transfers: visibleTransfers,
       ledger: ledger.rows.map(ledgerFromRow),
@@ -216,17 +238,21 @@ export async function POST(request: NextRequest) {
     const action = text(body.action);
     const permission =
       action === 'receive-transfer'
-        ? 'warehouse-receive-transfer'
+        ? body.finalApproval === true
+          ? 'warehouse-approve'
+          : 'warehouse-receive-transfer'
         : action === 'create-transfer' || action === 'dispatch'
           ? 'warehouse-dispatch'
           : action === 'process'
             ? 'warehouse-process'
-            : action === 'approve-transfer' ||
-                action === 'create-location' ||
-                action === 'update-location' ||
-                action === 'delete-location'
-              ? 'warehouse-approve'
-              : 'warehouse-receive';
+            : action === 'create-warehouse-product' || action === 'archive-warehouse-product'
+              ? 'warehouse-receive'
+              : action === 'approve-transfer' ||
+                  action === 'create-location' ||
+                  action === 'update-location' ||
+                  action === 'delete-location'
+                ? 'warehouse-approve'
+                : 'warehouse-receive';
     const auth = await authFor(request, true, permission);
     const opId = operationId(body.operationId);
     const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
@@ -260,6 +286,88 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(previous.response_body, {
           status: previous.response_status ?? 200,
         });
+      }
+
+      if (action === 'create-warehouse-product') {
+        const name = text(body.name);
+        const sku = text(body.sku);
+        const unitOfMeasurement = text(body.unitOfMeasurement);
+        if (!name || !sku || !isCommonUnit(unitOfMeasurement))
+          throw new HttpError(
+            400,
+            'Product name, SKU, and a valid unit of measurement are required',
+            'VALIDATION_ERROR'
+          );
+        const id = `wproduct-${randomUUID()}`;
+        const result = await client.query(
+          `INSERT INTO pos_warehouse_products (tenant_id,id,name,sku,unit_of_measurement,created_by)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT DO NOTHING
+           RETURNING *`,
+          [auth.tenantId, id, name, sku, unitOfMeasurement, auth.user.id]
+        );
+        if (!result.rows[0])
+          throw new HttpError(
+            409,
+            'A warehouse product with this SKU already exists',
+            'DUPLICATE_SKU'
+          );
+        const response = { product: warehouseProductFromRow(result.rows[0]) };
+        await client.query(
+          `INSERT INTO pos_audit_log (tenant_id,user_id,action,entity_type,entity_id,operation_id,after_data,metadata)
+           VALUES ($1,$2,'warehouse.product.created','warehouse_product',$3,$4,$5::jsonb,$6::jsonb)`,
+          [
+            auth.tenantId,
+            auth.user.id,
+            id,
+            opId,
+            JSON.stringify(response.product),
+            JSON.stringify({ performedByName: auth.user.name, performedByRole: auth.user.role }),
+          ]
+        );
+        await client.query(
+          `UPDATE pos_idempotency_keys SET response_status=201,response_body=$3::jsonb,completed_at=now() WHERE tenant_id=$1 AND idempotency_key=$2`,
+          [auth.tenantId, `warehouse:${opId}`, JSON.stringify(response)]
+        );
+        await client.query('COMMIT');
+        return NextResponse.json(response, { status: 201 });
+      }
+
+      if (action === 'archive-warehouse-product') {
+        const productId = text(body.productId);
+        if (!productId) throw new HttpError(400, 'Product is required', 'VALIDATION_ERROR');
+        const existing = (
+          await client.query(
+            `SELECT * FROM pos_warehouse_products WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
+            [auth.tenantId, productId]
+          )
+        ).rows[0];
+        if (!existing)
+          throw new HttpError(404, 'Warehouse product was not found', 'PRODUCT_NOT_FOUND');
+        const result = await client.query(
+          `UPDATE pos_warehouse_products SET active=false,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+          [auth.tenantId, productId]
+        );
+        const response = { product: warehouseProductFromRow(result.rows[0]) };
+        await client.query(
+          `INSERT INTO pos_audit_log (tenant_id,user_id,action,entity_type,entity_id,operation_id,before_data,after_data,metadata)
+           VALUES ($1,$2,'warehouse.product.archived','warehouse_product',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
+          [
+            auth.tenantId,
+            auth.user.id,
+            productId,
+            opId,
+            JSON.stringify(warehouseProductFromRow(existing)),
+            JSON.stringify(response.product),
+            JSON.stringify({ performedByName: auth.user.name, performedByRole: auth.user.role }),
+          ]
+        );
+        await client.query(
+          `UPDATE pos_idempotency_keys SET response_status=200,response_body=$3::jsonb,completed_at=now() WHERE tenant_id=$1 AND idempotency_key=$2`,
+          [auth.tenantId, `warehouse:${opId}`, JSON.stringify(response)]
+        );
+        await client.query('COMMIT');
+        return NextResponse.json(response);
       }
 
       if (action === 'create-location') {
@@ -421,21 +529,24 @@ export async function POST(request: NextRequest) {
           );
         const product = (
           await client.query(
-            `SELECT * FROM pos_tenant_inventory WHERE tenant_id=$1 AND id=$2 FOR SHARE`,
+            `SELECT * FROM pos_warehouse_products WHERE tenant_id=$1 AND id=$2 AND active=true FOR SHARE`,
             [auth.tenantId, productId]
           )
         ).rows[0];
         if (!product) throw new HttpError(404, 'Product was not found', 'PRODUCT_NOT_FOUND');
-        const current = product.data as InventoryItem;
-        const batchLot =
-          text(body.batchLot) || current.batchLot || `WH-${randomUUID().slice(0, 8)}`;
-        const unit = text(body.unit) || current.unitOfMeasurement || 'unit';
+        const receivedDate = dateOnly(body.receivedDate, 'Received date');
+        if (!receivedDate)
+          throw new HttpError(400, 'Received date is required', 'VALIDATION_ERROR');
+        const unit = text(body.unit) || String(product.unit_of_measurement);
+        if (!isCommonUnit(unit))
+          throw new HttpError(400, 'A valid unit of measurement is required', 'VALIDATION_ERROR');
+        const batchLot = `WH-${opId}`;
         const unitCost = positive(body.unitCost, 'Unit cost');
-        const expiryDate = dateOnly(body.expiryDate, 'Expiry date') || current.expiryDate || null;
+        const expiryDate = dateOnly(body.expiryDate, 'Expiry date') || null;
         const existingStock = (
           await client.query(
             `SELECT * FROM pos_warehouse_stock
-             WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available'
+             WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='received'
              FOR UPDATE`,
             [auth.tenantId, locationId, productId, batchLot]
           )
@@ -449,42 +560,52 @@ export async function POST(request: NextRequest) {
         const stockResult = existingStock
           ? await client.query(
               `UPDATE pos_warehouse_stock
-               SET quantity=$1,unit=$2,unit_cost=$3,expiry_date=$4,version=version+1,updated_at=now()
-               WHERE tenant_id=$5 AND id=$6
+               SET quantity=$1,unit=$2,unit_cost=$3,expiry_date=$4,received_date=$5,version=version+1,updated_at=now()
+               WHERE tenant_id=$6 AND id=$7
                RETURNING *`,
-              [existingQuantity + quantity, unit, resultingCost, expiryDate, auth.tenantId, stockId]
+              [
+                existingQuantity + quantity,
+                unit,
+                resultingCost,
+                expiryDate,
+                receivedDate,
+                auth.tenantId,
+                stockId,
+              ]
             )
           : await client.query(
-              `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'received') RETURNING *`,
+              `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,received_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'received') RETURNING *`,
               [
                 auth.tenantId,
                 stockId,
                 locationId,
                 productId,
-                current.name,
-                current.sku,
+                product.name,
+                product.sku,
                 batchLot,
                 quantity,
                 unit,
                 unitCost,
                 null,
                 expiryDate,
+                receivedDate,
               ]
             );
         const ledger = await client.query(
-          `INSERT INTO pos_warehouse_ledger (tenant_id,operation_id,reference_id,location_id,product_id,product_name,sku,batch_lot,entry_type,quantity_delta,balance_after,unit,unit_cost,performed_by,performed_by_name,performed_by_role,reason,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'receipt',$9,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
+          `INSERT INTO pos_warehouse_ledger (tenant_id,operation_id,reference_id,location_id,product_id,product_name,sku,batch_lot,entry_type,quantity_delta,balance_after,unit,unit_cost,received_date,performed_by,performed_by_name,performed_by_role,reason,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'receipt',$9,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb) RETURNING *`,
           [
             auth.tenantId,
             opId,
             stockId,
             locationId,
             productId,
-            current.name,
-            current.sku,
+            product.name,
+            product.sku,
             batchLot,
             quantity,
             unit,
             resultingCost,
+            receivedDate,
             auth.user.id,
             auth.user.name,
             auth.user.role,
@@ -492,6 +613,7 @@ export async function POST(request: NextRequest) {
             JSON.stringify({
               vendor: text(body.vendor),
               invoiceNumber: text(body.invoiceNumber),
+              receivedDate,
               quantityReceived: quantity,
               previousQuantity: existingQuantity,
               previousUnitCost: existingStock ? existingCost : undefined,
@@ -519,6 +641,7 @@ export async function POST(request: NextRequest) {
               performedByRole: auth.user.role,
               vendor: text(body.vendor),
               invoiceNumber: text(body.invoiceNumber),
+              receivedDate,
             }),
           ]
         );
@@ -554,24 +677,37 @@ export async function POST(request: NextRequest) {
           throw new HttpError(400, 'Processing needs input and output lines', 'VALIDATION_ERROR');
         const inputKeys = new Set<string>();
         for (const input of inputLines) {
-          const key = `${text(input.productId)}\u0000${text(input.batchLot)}`;
+          const stockId = text(input.stockId);
+          const unit = text(input.unit);
+          if (!stockId || !isCommonUnit(unit))
+            throw new HttpError(
+              400,
+              'Each processing input needs a stock line and valid unit of measurement',
+              'VALIDATION_ERROR'
+            );
+          const key = stockId;
           if (inputKeys.has(key))
             throw new HttpError(
               400,
-              'Processing cannot contain duplicate input product batches',
+              'Processing cannot contain duplicate input stock lines',
               'DUPLICATE_PROCESSING_LINE'
             );
           inputKeys.add(key);
         }
         const outputKeys = new Set<string>();
         for (const output of outputLines) {
-          const batchLot = text(output.batchLot);
-          if (!batchLot) continue;
-          const key = `${text(output.productId)}\u0000${batchLot}`;
+          const unit = text(output.unit);
+          if (!isCommonUnit(unit))
+            throw new HttpError(
+              400,
+              'Each output needs a valid unit of measurement',
+              'VALIDATION_ERROR'
+            );
+          const key = `${text(output.productId)}\u0000${unit}`;
           if (outputKeys.has(key))
             throw new HttpError(
               400,
-              'Processing cannot contain duplicate output product batches',
+              'Processing cannot contain duplicate output products and units',
               'DUPLICATE_PROCESSING_LINE'
             );
           outputKeys.add(key);
@@ -586,31 +722,55 @@ export async function POST(request: NextRequest) {
         );
         const processingCost = nonNegative(body.processingCost ?? 0, 'Processing cost');
         const lossQuantity = nonNegative(body.lossQuantity ?? 0, 'Loss quantity');
-        if (totalOutputQuantity + lossQuantity > totalInputQuantity) {
+        const offcutQuantity = nonNegative(body.offcutQuantity ?? 0, 'Off-cut quantity');
+        const lossUnit = lossQuantity > 0 ? text(body.lossUnit) : '';
+        const offcutUnit = offcutQuantity > 0 ? text(body.offcutUnit) : '';
+        if (
+          (lossQuantity > 0 && !isCommonUnit(lossUnit)) ||
+          (offcutQuantity > 0 && !isCommonUnit(offcutUnit))
+        )
+          throw new HttpError(400, 'Loss and off-cut units are required', 'VALIDATION_ERROR');
+        const inputUnit = text(inputLines[0].unit);
+        const comparableUnits =
+          inputLines.every((line) => text(line.unit) === inputUnit) &&
+          outputLines.every((line) => text(line.unit) === inputUnit) &&
+          (!lossQuantity || lossUnit === inputUnit) &&
+          (!offcutQuantity || offcutUnit === inputUnit);
+        if (
+          comparableUnits &&
+          totalOutputQuantity + lossQuantity + offcutQuantity > totalInputQuantity
+        ) {
           throw new HttpError(
             400,
-            'Output plus recorded loss cannot exceed the consumed input quantity',
+            'Output, loss, and off-cut cannot exceed the consumed input quantity',
             'INVALID_PROCESSING_YIELD'
           );
         }
         let totalInputCost = 0;
         const auditInputs: Record<string, unknown>[] = [];
         for (const input of inputLines) {
-          const productId = text(input.productId);
-          const batchLot = text(input.batchLot);
+          const stockId = text(input.stockId);
           const quantity = positive(input.quantity, 'Input quantity');
           const stock = (
             await client.query(
-              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='received' FOR UPDATE`,
-              [auth.tenantId, locationId, productId, batchLot]
+              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND id=$3 AND state='available' AND source_type='received' FOR UPDATE`,
+              [auth.tenantId, locationId, stockId]
             )
           ).rows[0];
           if (!stock || Number(stock.quantity) < quantity)
             throw new HttpError(
               409,
-              `Insufficient stock for ${productId} / ${batchLot}`,
+              `Insufficient stock for ${stock?.product_name || stockId}`,
               'INSUFFICIENT_WAREHOUSE_STOCK'
             );
+          if (String(stock.unit) !== text(input.unit))
+            throw new HttpError(
+              409,
+              `Unit changed for ${stock.product_name}; refresh and try again`,
+              'UNIT_MISMATCH'
+            );
+          const productId = String(stock.product_id);
+          const batchLot = String(stock.batch_lot);
           const balance = Number(stock.quantity) - quantity;
           totalInputCost += quantity * Number(stock.unit_cost);
           await client.query(
@@ -639,16 +799,22 @@ export async function POST(request: NextRequest) {
               JSON.stringify({ processingCost, performedByName: auth.user.name }),
             ]
           );
-          auditInputs.push({ productId, batchLot, quantity, unitCost: Number(stock.unit_cost) });
+          auditInputs.push({
+            stockId,
+            productId,
+            quantity,
+            unit: String(stock.unit),
+            unitCost: Number(stock.unit_cost),
+          });
         }
         if (lossQuantity > 0) {
           const lossInput = auditInputs[0];
           const lossStock = (
             await client.query(
               `SELECT * FROM pos_warehouse_stock
-               WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='received'
+               WHERE tenant_id=$1 AND location_id=$2 AND id=$3 AND state='available' AND source_type='received'
                FOR SHARE`,
-              [auth.tenantId, locationId, lossInput.productId, lossInput.batchLot]
+              [auth.tenantId, locationId, lossInput.stockId]
             )
           ).rows[0];
           if (!lossStock)
@@ -664,12 +830,12 @@ export async function POST(request: NextRequest) {
               opId,
               opId,
               locationId,
-              lossInput.productId,
+              String(lossStock.product_id),
               String(lossStock.product_name),
               String(lossStock.sku),
-              lossInput.batchLot,
+              String(lossStock.batch_lot),
               Number(lossStock.quantity),
-              String(lossStock.unit),
+              lossUnit,
               Number(lossStock.unit_cost),
               auth.user.id,
               auth.user.name,
@@ -677,10 +843,48 @@ export async function POST(request: NextRequest) {
               'Processing loss recorded',
               JSON.stringify({
                 lossQuantity,
-                lossUnit: String(lossStock.unit),
+                lossUnit,
                 performedByName: auth.user.name,
                 performedByRole: auth.user.role,
               }),
+            ]
+          );
+        }
+        if (offcutQuantity > 0) {
+          const offcutInput = auditInputs[0];
+          const offcutStock = (
+            await client.query(
+              `SELECT * FROM pos_warehouse_stock
+               WHERE tenant_id=$1 AND location_id=$2 AND id=$3 AND state='available' AND source_type='received'
+               FOR SHARE`,
+              [auth.tenantId, locationId, offcutInput.stockId]
+            )
+          ).rows[0];
+          if (!offcutStock)
+            throw new HttpError(
+              409,
+              'Unable to record the off-cut against the consumed stock',
+              'PROCESSING_OFFCUT_STOCK_NOT_FOUND'
+            );
+          await client.query(
+            `INSERT INTO pos_warehouse_ledger (tenant_id,operation_id,reference_id,location_id,product_id,product_name,sku,batch_lot,entry_type,quantity_delta,balance_after,unit,unit_cost,performed_by,performed_by_name,performed_by_role,reason,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'processing-offcut',0,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)`,
+            [
+              auth.tenantId,
+              opId,
+              opId,
+              locationId,
+              String(offcutStock.product_id),
+              String(offcutStock.product_name),
+              String(offcutStock.sku),
+              String(offcutStock.batch_lot),
+              Number(offcutStock.quantity),
+              offcutUnit,
+              Number(offcutStock.unit_cost),
+              auth.user.id,
+              auth.user.name,
+              auth.user.role,
+              'Processing off-cut recorded',
+              JSON.stringify({ offcutQuantity, offcutUnit }),
             ]
           );
         }
@@ -705,10 +909,10 @@ export async function POST(request: NextRequest) {
               'PRODUCT_NOT_FOUND'
             );
           const quantity = positive(output.quantity, 'Output quantity');
-          const batchLot = text(output.batchLot) || `PROC-${randomUUID().slice(0, 8)}`;
-          const unit =
-            text(output.unit) ||
-            String((product.data as InventoryItem).unitOfMeasurement || 'unit');
+          const batchLot = `PROC-${opId}-${productId}`;
+          const unit = text(output.unit);
+          if (!isCommonUnit(unit))
+            throw new HttpError(400, 'Output unit of measurement is required', 'VALIDATION_ERROR');
           const unitCost =
             nonNegative(output.unitCost ?? outputUnitCost, 'Output unit cost') || outputUnitCost;
           const stockId = `wstock-${randomUUID()}`;
@@ -813,9 +1017,13 @@ export async function POST(request: NextRequest) {
             'INVALID_TRANSFER_STATE'
           );
         }
+        const approvalNote = text(body.approvalNote);
+        if (approvalNote.length < 3)
+          throw new HttpError(400, 'An approval note is required', 'APPROVAL_NOTE_REQUIRED');
         transfer.status = 'approved';
         transfer.approvedBy = auth.user.id;
         transfer.approvedAt = new Date().toISOString();
+        transfer.approvalNote = approvalNote;
         await client.query(
           `UPDATE pos_warehouse_transfers SET status='approved',data=$1::jsonb,updated_at=now() WHERE tenant_id=$2 AND id=$3`,
           [JSON.stringify(transfer), auth.tenantId, transfer.id]
@@ -872,10 +1080,11 @@ export async function POST(request: NextRequest) {
           const line = value as Record<string, unknown>;
           return {
             id: `line-${index + 1}-${randomUUID().slice(0, 8)}`,
+            stockId: text(line.stockId),
             productId: text(line.productId),
             productName: text(line.productName),
             sku: text(line.sku),
-            batchLot: text(line.batchLot),
+            batchLot: '',
             quantityRequested: positive(line.quantity, `Line ${index + 1} quantity`),
             quantityDispatched: 0,
             quantityReceived: 0,
@@ -889,11 +1098,15 @@ export async function POST(request: NextRequest) {
             expiryDate: dateOnly(line.expiryDate, `Line ${index + 1} expiry date`) || undefined,
           };
         });
-        if (lines.some((line) => !line.productId))
-          throw new HttpError(400, 'Every transfer line needs a product', 'VALIDATION_ERROR');
+        if (lines.some((line) => !line.stockId || !isCommonUnit(line.unit)))
+          throw new HttpError(
+            400,
+            'Every transfer line needs a processed stock line',
+            'VALIDATION_ERROR'
+          );
         const transferKeys = new Set<string>();
         for (const line of lines) {
-          const key = `${line.productId}\u0000${line.batchLot}`;
+          const key = String(line.stockId);
           if (transferKeys.has(key))
             throw new HttpError(
               400,
@@ -905,11 +1118,11 @@ export async function POST(request: NextRequest) {
         for (const line of lines) {
           const stock = (
             await client.query(
-              `SELECT quantity FROM pos_warehouse_stock
-               WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4
+              `SELECT * FROM pos_warehouse_stock
+               WHERE tenant_id=$1 AND location_id=$2 AND id=$3
                  AND state='available' AND source_type='processed'
                FOR SHARE`,
-              [auth.tenantId, fromLocationId, line.productId, line.batchLot]
+              [auth.tenantId, fromLocationId, line.stockId]
             )
           ).rows[0];
           if (!stock || Number(stock.quantity) < line.quantityRequested)
@@ -918,6 +1131,19 @@ export async function POST(request: NextRequest) {
               `${line.productName || line.productId} is not available as processed warehouse stock in the requested quantity`,
               'INSUFFICIENT_PROCESSED_STOCK'
             );
+          if (String(stock.unit) !== line.unit)
+            throw new HttpError(
+              409,
+              `Unit changed for ${stock.product_name}; refresh and try again`,
+              'UNIT_MISMATCH'
+            );
+          line.productId = String(stock.product_id);
+          line.productName = String(stock.product_name);
+          line.sku = String(stock.sku);
+          line.batchLot = String(stock.batch_lot);
+          line.unitCost = Number(stock.unit_cost);
+          line.sellingPrice = stock.selling_price == null ? undefined : Number(stock.selling_price);
+          line.expiryDate = stock.expiry_date ? String(stock.expiry_date).slice(0, 10) : undefined;
         }
         const id = `transfer-${randomUUID()}`;
         const transferNumber = `TRF-${Date.now().toString(36).toUpperCase()}`;
@@ -986,8 +1212,12 @@ export async function POST(request: NextRequest) {
           const quantity = line.quantityRequested;
           const stock = (
             await client.query(
-              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='processed' FOR UPDATE`,
-              [auth.tenantId, transfer.fromLocationId, line.productId, line.batchLot]
+              line.stockId
+                ? `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND id=$3 AND state='available' AND source_type='processed' FOR UPDATE`
+                : `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='processed' FOR UPDATE`,
+              line.stockId
+                ? [auth.tenantId, transfer.fromLocationId, line.stockId]
+                : [auth.tenantId, transfer.fromLocationId, line.productId, line.batchLot]
             )
           ).rows[0];
           if (!stock || Number(stock.quantity) < quantity)
@@ -1100,6 +1330,16 @@ export async function POST(request: NextRequest) {
             'BRANCH_ACCESS_DENIED'
           );
         }
+        const finalApproval = body.finalApproval === true;
+        if (destination.kind === 'store' && !finalApproval)
+          throw new HttpError(
+            403,
+            'A store transfer must be finalized from Inventory House approvals',
+            'FINAL_APPROVAL_REQUIRED'
+          );
+        const finalApprovalNote = text(body.finalApprovalNote);
+        if (destination.kind === 'store' && finalApprovalNote.length < 3)
+          throw new HttpError(400, 'A final approval note is required', 'APPROVAL_NOTE_REQUIRED');
         const receivedLines = Array.isArray(body.lines)
           ? (body.lines as Record<string, unknown>[])
           : [];
@@ -1180,6 +1420,24 @@ export async function POST(request: NextRequest) {
                   'POS_PRODUCT_NOT_FOUND'
                 );
               const current = productRow.data as InventoryItem;
+              if (
+                !current.name?.trim() ||
+                !current.sku?.trim() ||
+                !current.unitOfMeasurement?.trim() ||
+                Number(current.sellingPrice) <= 0 ||
+                Number(current.unitCost) <= 0
+              )
+                throw new HttpError(
+                  409,
+                  `${line.productName || line.productId} is missing required POS product metadata`,
+                  'INCOMPLETE_POS_PRODUCT'
+                );
+              if (current.unitOfMeasurement.trim().toLowerCase() !== line.unit.trim().toLowerCase())
+                throw new HttpError(
+                  409,
+                  `${line.productName || line.productId} unit does not match the transfer unit`,
+                  'UNIT_MISMATCH'
+                );
               const branch = String(destination.branch || destination.name);
               const branchRow = (
                 await client.query(
@@ -1395,6 +1653,11 @@ export async function POST(request: NextRequest) {
         transfer.status = complete ? 'received' : 'partially-received';
         transfer.receivedBy = auth.user.id;
         transfer.receivedAt = new Date().toISOString();
+        if (finalApproval) {
+          transfer.finalApprovalNote = finalApprovalNote;
+          transfer.finalApprovedBy = auth.user.id;
+          transfer.finalApprovedAt = transfer.receivedAt;
+        }
         transfer.lines = nextLines;
         await client.query(
           `UPDATE pos_warehouse_transfers SET status=$1,data=$2::jsonb,updated_at=now() WHERE tenant_id=$3 AND id=$4`,

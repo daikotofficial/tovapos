@@ -337,6 +337,26 @@ export async function ensureSecuritySchema(): Promise<void> {
         CREATE UNIQUE INDEX IF NOT EXISTS pos_warehouse_locations_name_idx
           ON pos_warehouse_locations (tenant_id, lower(name));
 
+        CREATE TABLE IF NOT EXISTS pos_warehouse_products (
+          tenant_id text NOT NULL REFERENCES pos_tenants(id) ON DELETE CASCADE,
+          id text NOT NULL,
+          name text NOT NULL,
+          sku text NOT NULL,
+          unit_of_measurement text NOT NULL DEFAULT 'unit',
+          active boolean NOT NULL DEFAULT true,
+          created_by text NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY (tenant_id, id),
+          CHECK (length(trim(name)) > 0),
+          CHECK (length(trim(sku)) > 0)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS pos_warehouse_products_sku_idx
+          ON pos_warehouse_products (tenant_id, lower(sku));
+        CREATE INDEX IF NOT EXISTS pos_warehouse_products_active_idx
+          ON pos_warehouse_products (tenant_id, active, lower(name));
+
         CREATE TABLE IF NOT EXISTS pos_warehouse_stock (
           tenant_id text NOT NULL REFERENCES pos_tenants(id) ON DELETE CASCADE,
           id text NOT NULL,
@@ -350,6 +370,7 @@ export async function ensureSecuritySchema(): Promise<void> {
           unit_cost numeric NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
           selling_price numeric CHECK (selling_price IS NULL OR selling_price >= 0),
           expiry_date date,
+          received_date date NOT NULL DEFAULT current_date,
           state text NOT NULL DEFAULT 'available' CHECK (state IN ('available', 'reserved', 'in-transit', 'quarantined')),
           source_type text NOT NULL DEFAULT 'received' CHECK (source_type IN ('received', 'processed')),
           version bigint NOT NULL DEFAULT 1,
@@ -360,6 +381,14 @@ export async function ensureSecuritySchema(): Promise<void> {
 
         ALTER TABLE pos_warehouse_stock
           ADD COLUMN IF NOT EXISTS source_type text NOT NULL DEFAULT 'received';
+        ALTER TABLE pos_warehouse_stock
+          ADD COLUMN IF NOT EXISTS received_date date;
+        UPDATE pos_warehouse_stock
+          SET received_date = COALESCE(received_date, updated_at::date)
+          WHERE received_date IS NULL;
+        ALTER TABLE pos_warehouse_stock
+          ALTER COLUMN received_date SET DEFAULT current_date,
+          ALTER COLUMN received_date SET NOT NULL;
 
         DO $$
         BEGIN
@@ -432,6 +461,7 @@ export async function ensureSecuritySchema(): Promise<void> {
           balance_after numeric NOT NULL CHECK (balance_after >= 0),
           unit text NOT NULL DEFAULT 'unit',
           unit_cost numeric NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+          received_date date NOT NULL DEFAULT current_date,
           performed_by text NOT NULL,
           performed_by_name text NOT NULL DEFAULT '',
           performed_by_role text NOT NULL DEFAULT '',
@@ -440,6 +470,15 @@ export async function ensureSecuritySchema(): Promise<void> {
           created_at timestamptz NOT NULL DEFAULT now(),
           FOREIGN KEY (tenant_id, location_id) REFERENCES pos_warehouse_locations(tenant_id, id)
         );
+
+        ALTER TABLE pos_warehouse_ledger
+          ADD COLUMN IF NOT EXISTS received_date date;
+        UPDATE pos_warehouse_ledger
+          SET received_date = COALESCE(received_date, created_at::date)
+          WHERE received_date IS NULL;
+        ALTER TABLE pos_warehouse_ledger
+          ALTER COLUMN received_date SET DEFAULT current_date,
+          ALTER COLUMN received_date SET NOT NULL;
 
         CREATE UNIQUE INDEX IF NOT EXISTS pos_warehouse_ledger_operation_idx
           ON pos_warehouse_ledger (tenant_id, operation_id, location_id, product_id, batch_lot, entry_type);

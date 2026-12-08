@@ -13,22 +13,25 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
-import NiceSelect from '@/components/ui/NiceSelect';
 import AddStockModal from '@/app/inventory-management/components/AddStockModal';
+import NiceSelect from '@/components/ui/NiceSelect';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
-import { formatMoney } from '@/lib/pos/money';
+import { COMMON_UNITS } from '@/lib/pos/units';
 import type {
   WarehouseLedgerEntry,
   WarehouseLocation,
+  WarehouseProduct,
   WarehouseStock,
   WarehouseTransfer,
 } from '@/lib/pos/types';
+import type { InventoryItem } from '@/lib/pos/types';
 
 const input =
   'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20';
 
 type WarehousePayload = {
   locations: WarehouseLocation[];
+  warehouseProducts: WarehouseProduct[];
   stock: WarehouseStock[];
   transfers: WarehouseTransfer[];
   ledger: WarehouseLedgerEntry[];
@@ -42,7 +45,8 @@ type WarehousePayload = {
   };
 };
 
-export type WarehouseView = 'overview' | 'receive' | 'process' | 'release' | 'locations';
+export type WarehouseView =
+  'overview' | 'receive' | 'process' | 'release' | 'approvals' | 'products' | 'locations';
 
 type WarehouseAudit = {
   id: number;
@@ -64,9 +68,10 @@ function newOperationId() {
 }
 
 export default function WarehouseScreen({ view = 'overview' }: { view?: WarehouseView }) {
-  const { inventory, settings, hasPermission, upsertInventoryItem } = usePosStore();
+  const { inventory, hasPermission, upsertInventoryItem } = usePosStore();
   const [payload, setPayload] = useState<WarehousePayload>({
     locations: [],
+    warehouseProducts: [],
     stock: [],
     transfers: [],
     ledger: [],
@@ -77,34 +82,44 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
   const [busy, setBusy] = useState(false);
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('unit');
   const [unitCost, setUnitCost] = useState('');
-  const [batchLot, setBatchLot] = useState('');
   const [vendor, setVendor] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [receivedDate, setReceivedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expiryDate, setExpiryDate] = useState('');
   const [warehouseId, setWarehouseId] = useState('warehouse-main');
   const [fromLocationId, setFromLocationId] = useState('warehouse-main');
   const [toLocationId, setToLocationId] = useState('store-main');
-  const [transferProductId, setTransferProductId] = useState('');
   const [transferQuantity, setTransferQuantity] = useState('');
-  const [transferBatchLot, setTransferBatchLot] = useState('');
-  const [inputProductId, setInputProductId] = useState('');
-  const [inputBatchLot, setInputBatchLot] = useState('');
+  const [transferStockId, setTransferStockId] = useState('');
+  const [transferUnit, setTransferUnit] = useState('unit');
+  const [inputStockId, setInputStockId] = useState('');
+  const [inputUnit, setInputUnit] = useState('unit');
   const [inputQuantity, setInputQuantity] = useState('');
   const [outputProductId, setOutputProductId] = useState('');
-  const [outputBatchLot, setOutputBatchLot] = useState('');
+  const [outputUnit, setOutputUnit] = useState('unit');
   const [outputQuantity, setOutputQuantity] = useState('');
   const [processingCost, setProcessingCost] = useState('0');
   const [lossQuantity, setLossQuantity] = useState('0');
+  const [lossUnit, setLossUnit] = useState('unit');
+  const [offcutQuantity, setOffcutQuantity] = useState('0');
+  const [offcutUnit, setOffcutUnit] = useState('unit');
   const [locationName, setLocationName] = useState('');
   const [locationKind, setLocationKind] = useState<'warehouse' | 'store'>('store');
   const [locationBranch, setLocationBranch] = useState('');
   const [editingLocation, setEditingLocation] = useState<WarehouseLocation | null>(null);
-  const [receivingTransfer, setReceivingTransfer] = useState<WarehouseTransfer | null>(null);
-  const [showProductModal, setShowProductModal] = useState(false);
-  const [receiptLines, setReceiptLines] = useState<
-    Record<string, { accepted: string; rejected: string; notes: string }>
-  >({});
+  const [showWarehouseProductForm, setShowWarehouseProductForm] = useState(false);
+  const [warehouseProductName, setWarehouseProductName] = useState('');
+  const [warehouseProductSku, setWarehouseProductSku] = useState('');
+  const [warehouseProductUnit, setWarehouseProductUnit] = useState('unit');
+  const [approvalTransfer, setApprovalTransfer] = useState<WarehouseTransfer | null>(null);
+  const [approvalProductLine, setApprovalProductLine] = useState<
+    WarehouseTransfer['lines'][number] | null
+  >(null);
+  const [approvalProductDraft, setApprovalProductDraft] = useState<InventoryItem | null>(null);
+  const [approvalProductReady, setApprovalProductReady] = useState(false);
+  const [approvalNote, setApprovalNote] = useState('');
 
   const refresh = async () => {
     setLoading(true);
@@ -139,8 +154,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
   const stores = payload.locations.filter(
     (location) => location.kind === 'store' && location.active
   );
-  const selectedProduct = inventory.find((item) => item.id === productId);
-  const selectedTransferProduct = inventory.find((item) => item.id === transferProductId);
+  const selectedProduct = payload.warehouseProducts.find((item) => item.id === productId);
   const availableProcessingStock = useMemo(
     () =>
       payload.stock.filter(
@@ -163,22 +177,10 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
       ),
     [fromLocationId, payload.stock]
   );
-  const processingProducts = useMemo(
-    () =>
-      Array.from(new Map(availableProcessingStock.map((item) => [item.productId, item])).values()),
-    [availableProcessingStock]
-  );
-  const processingBatches = availableProcessingStock.filter(
-    (item) => item.productId === inputProductId
-  );
-  const transferableProducts = useMemo(
-    () =>
-      Array.from(new Map(availableProcessedStock.map((item) => [item.productId, item])).values()),
-    [availableProcessedStock]
-  );
-  const transferBatches = availableProcessedStock.filter(
-    (item) => item.productId === transferProductId && item.quantity > 0
-  );
+  const selectedTransferStock = availableProcessedStock.find((item) => item.id === transferStockId);
+  const numberInput = {
+    onWheel: (event: React.WheelEvent<HTMLInputElement>) => event.currentTarget.blur(),
+  };
 
   const post = async (body: Record<string, unknown>) => {
     setBusy(true);
@@ -209,19 +211,40 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
       locationId: warehouseId,
       productId,
       quantity: Number(quantity),
+      unit,
       unitCost: Number(unitCost),
-      batchLot,
       vendor,
       invoiceNumber,
+      receivedDate,
       expiryDate,
       reason: 'Warehouse receipt',
     });
     setQuantity('');
+    setUnit(selectedProduct.unitOfMeasurement);
     setUnitCost('');
-    setBatchLot('');
     setVendor('');
     setInvoiceNumber('');
+    setReceivedDate(new Date().toISOString().slice(0, 10));
     setExpiryDate('');
+  };
+  const createWarehouseProduct = async (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    if (!warehouseProductName.trim() || !warehouseProductSku.trim())
+      return toast.error('Enter the warehouse product name and SKU');
+    const result = await post({
+      action: 'create-warehouse-product',
+      name: warehouseProductName,
+      sku: warehouseProductSku,
+      unitOfMeasurement: warehouseProductUnit,
+    });
+    if (result?.product) {
+      setProductId(result.product.id);
+      setUnit(result.product.unitOfMeasurement);
+      setWarehouseProductName('');
+      setWarehouseProductSku('');
+      setWarehouseProductUnit('unit');
+      setShowWarehouseProductForm(false);
+    }
   };
   const createLocation = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -283,28 +306,28 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
   };
   const createTransfer = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedTransferProduct) return toast.error('Select a product');
-    if (!transferBatchLot) return toast.error('Select a processed batch / lot');
+    if (!selectedTransferStock) return toast.error('Select processed stock');
     await post({
       action: 'create-transfer',
       fromLocationId,
       toLocationId,
       lines: [
         {
-          productId: transferProductId,
-          productName: selectedTransferProduct.name,
-          sku: selectedTransferProduct.sku,
-          batchLot: transferBatchLot || selectedTransferProduct.batchLot,
+          stockId: selectedTransferStock.id,
+          productId: selectedTransferStock.productId,
+          productName: selectedTransferStock.productName,
+          sku: selectedTransferStock.sku,
           quantity: Number(transferQuantity),
-          unit: selectedTransferProduct.unitOfMeasurement || 'unit',
-          unitCost: selectedTransferProduct.unitCost,
-          sellingPrice: selectedTransferProduct.sellingPrice,
-          expiryDate: selectedTransferProduct.expiryDate,
+          unit: transferUnit,
+          unitCost: selectedTransferStock.unitCost,
+          sellingPrice: selectedTransferStock.sellingPrice,
+          expiryDate: selectedTransferStock.expiryDate,
+          receivedDate: selectedTransferStock.receivedDate,
         },
       ],
     });
     setTransferQuantity('');
-    setTransferBatchLot('');
+    setTransferStockId('');
   };
   const dispatch = async (transfer: WarehouseTransfer) => {
     if (!hasPermission('warehouse-dispatch'))
@@ -313,73 +336,144 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
   };
   const processStock = async (event: React.FormEvent) => {
     event.preventDefault();
-    const inputProduct = inventory.find((item) => item.id === inputProductId);
     const outputProduct = inventory.find((item) => item.id === outputProductId);
-    if (!inputProduct || !outputProduct)
-      return toast.error('Select both input and output products');
-    if (!inputBatchLot) return toast.error('Select a received input batch / lot');
+    const inputStock = availableProcessingStock.find((item) => item.id === inputStockId);
+    if (!inputStock || !outputProduct) return toast.error('Select both input and output products');
     await post({
       action: 'process',
       locationId: warehouseId,
-      inputLines: [
-        { productId: inputProductId, batchLot: inputBatchLot, quantity: Number(inputQuantity) },
-      ],
+      inputLines: [{ stockId: inputStock.id, quantity: Number(inputQuantity), unit: inputUnit }],
       outputLines: [
         {
           productId: outputProductId,
-          batchLot: outputBatchLot,
           quantity: Number(outputQuantity),
-          unit: outputProduct.unitOfMeasurement || 'unit',
+          unit: outputUnit,
           sellingPrice: outputProduct.sellingPrice,
           expiryDate: outputProduct.expiryDate,
         },
       ],
       processingCost: Number(processingCost),
       lossQuantity: Number(lossQuantity),
+      lossUnit,
+      offcutQuantity: Number(offcutQuantity),
+      offcutUnit,
     });
     setInputQuantity('');
     setOutputQuantity('');
     setProcessingCost('0');
     setLossQuantity('0');
+    setOffcutQuantity('0');
   };
   const approve = async (transfer: WarehouseTransfer) => {
     if (!hasPermission('warehouse-approve'))
       return toast.error('You do not have approval permission');
-    await post({ action: 'approve-transfer', transferId: transfer.id });
+    setApprovalTransfer(transfer);
+    setApprovalProductLine(null);
+    setApprovalProductDraft(null);
+    setApprovalNote('');
   };
-  const openReceiving = (transfer: WarehouseTransfer) => {
-    setReceivingTransfer(transfer);
-    setReceiptLines(
-      Object.fromEntries(
-        transfer.lines.map((line) => [
-          line.id,
-          {
-            accepted: String(
-              line.quantityDispatched - line.quantityReceived - line.quantityRejected
-            ),
-            rejected: '0',
-            notes: '',
-          },
-        ])
-      )
+  const openFinalApproval = (transfer: WarehouseTransfer) => {
+    if (!hasPermission('warehouse-approve'))
+      return toast.error('You do not have approval permission');
+    const line = transfer.lines.find(
+      (candidate) =>
+        candidate.quantityDispatched - candidate.quantityReceived - candidate.quantityRejected > 0
     );
+    if (!line) return toast.error('This transfer has no quantity awaiting acceptance');
+    const existing = inventory.find((item) => item.id === line.productId);
+    const draft: InventoryItem = existing
+      ? { ...existing, currentQty: existing.currentQty }
+      : {
+          id: line.productId,
+          name: line.productName,
+          genericName: line.productName,
+          sku: line.sku || line.productId,
+          category: 'General',
+          batchLot: '',
+          currentQty: 0,
+          reorderLevel: 1,
+          maxStock: Math.max(1, line.quantityDispatched),
+          unitCost: line.unitCost,
+          sellingPrice: line.sellingPrice ?? 0,
+          expiryDate: line.expiryDate ?? '',
+          manufactureDate: '',
+          supplier: 'Inventory House transfer',
+          unitOfMeasurement: line.unit,
+          requiresApproval: false,
+          isControlled: false,
+          stockStatus: 'out',
+          location: '',
+          lastRestocked: new Date().toISOString().slice(0, 10),
+        };
+    setApprovalTransfer(transfer);
+    setApprovalProductLine(line);
+    setApprovalProductDraft(draft);
+    setApprovalProductReady(false);
+    setApprovalNote('');
   };
-  const receiveTransfer = async () => {
-    if (!receivingTransfer) return;
-    if (!hasPermission('warehouse-receive-transfer'))
-      return toast.error('You do not have transfer receiving permission');
-    const lines = receivingTransfer.lines.map((line) => ({
+  const authorizeTransfer = async () => {
+    if (!approvalTransfer) return;
+    const note = approvalNote.trim();
+    if (note.length < 3) return toast.error('Write an approval note before approving');
+    if (approvalProductLine) {
+      setApprovalProductReady(true);
+      return;
+    }
+    const result = await post({
+      action: 'approve-transfer',
+      transferId: approvalTransfer.id,
+      approvalNote: note,
+    });
+    if (result) {
+      setApprovalTransfer(null);
+      setApprovalNote('');
+      setApprovalProductReady(false);
+    }
+  };
+  const finalizeTransfer = async (item: InventoryItem) => {
+    if (!approvalTransfer || !approvalProductLine) return;
+    const note = approvalNote.trim();
+    if (note.length < 3) throw new Error('Write a final approval note before accepting');
+    if (
+      item.unitOfMeasurement?.trim().toLowerCase() !== approvalProductLine.unit.trim().toLowerCase()
+    ) {
+      throw new Error(`Unit of measurement must remain ${approvalProductLine.unit}`);
+    }
+    const existing = inventory.find((candidate) => candidate.id === item.id);
+    const metadataItem = {
+      ...item,
+      id: approvalProductLine.productId,
+      currentQty: existing?.currentQty ?? 0,
+    };
+    await upsertInventoryItem(
+      metadataItem,
+      existing
+        ? { updatedAt: existing.updatedAt ?? '', currentQty: existing.currentQty }
+        : undefined
+    );
+    const lines = approvalTransfer.lines.map((line) => ({
       lineId: line.id,
-      accepted: Number(receiptLines[line.id]?.accepted ?? 0),
-      rejected: Number(receiptLines[line.id]?.rejected ?? 0),
-      notes: receiptLines[line.id]?.notes ?? '',
+      accepted:
+        line.id === approvalProductLine.id
+          ? line.quantityDispatched - line.quantityReceived - line.quantityRejected
+          : 0,
+      rejected: 0,
+      notes: 'Final approval: product metadata completed',
     }));
     const result = await post({
       action: 'receive-transfer',
-      transferId: receivingTransfer.id,
+      transferId: approvalTransfer.id,
+      finalApproval: true,
+      finalApprovalNote: note,
       lines,
     });
-    if (result) setReceivingTransfer(null);
+    if (result) {
+      setApprovalTransfer(null);
+      setApprovalProductLine(null);
+      setApprovalProductDraft(null);
+      setApprovalProductReady(false);
+      setApprovalNote('');
+    }
   };
 
   return (
@@ -397,8 +491,12 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                 : view === 'process'
                   ? 'Process warehouse items'
                   : view === 'release'
-                    ? 'Release and receive transfers'
-                    : 'Warehouse locations'}
+                    ? 'Release and send transfers'
+                    : view === 'approvals'
+                      ? 'Inventory House approvals'
+                      : view === 'products'
+                        ? 'Warehouse product list'
+                        : 'Warehouse locations'}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Warehouse quantities are separate from POS stock until a destination confirms receipt.
@@ -418,7 +516,8 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
           ['/warehouse/locations', 'Locations'],
           ['/warehouse/receive', 'Receive'],
           ['/warehouse/process', 'Process'],
-          ['/warehouse/release', 'Release / receive'],
+          ['/warehouse/release', 'Release / send'],
+          ['/warehouse/approvals', 'Approvals'],
         ].map(([href, label]) => (
           <a
             key={href}
@@ -602,7 +701,107 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
           )}
         </form>
       )}
-      {view !== 'overview' && view !== 'locations' && (
+      {view === 'products' && hasPermission('warehouse-receive') && (
+        <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold">Warehouse products</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                This catalog is separate from sellable POS inventory. Products here become
+                receivable warehouse inputs only.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowWarehouseProductForm((value) => !value)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-bold text-white"
+            >
+              <Plus size={15} /> Add product
+            </button>
+          </div>
+          {showWarehouseProductForm && (
+            <form
+              onSubmit={createWarehouseProduct}
+              className="mt-4 grid gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:grid-cols-4"
+            >
+              <label className="text-xs font-semibold">
+                Product name
+                <input
+                  className={input}
+                  value={warehouseProductName}
+                  onChange={(event) => setWarehouseProductName(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                SKU
+                <input
+                  className={input}
+                  value={warehouseProductSku}
+                  onChange={(event) => setWarehouseProductSku(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                Unit of measurement
+                <NiceSelect
+                  value={warehouseProductUnit}
+                  onChange={setWarehouseProductUnit}
+                  options={COMMON_UNITS.map((value) => ({ value, label: value }))}
+                />
+              </label>
+              <button
+                disabled={busy}
+                className="self-end rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              >
+                Save product
+              </button>
+            </form>
+          )}
+          <div className="mt-4 divide-y divide-border rounded-lg border border-border">
+            {payload.warehouseProducts.map((product) => (
+              <div
+                key={product.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3"
+              >
+                <div>
+                  <p className="text-sm font-bold">{product.name}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {product.sku} · {product.unitOfMeasurement}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full border border-border px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {product.active ? 'Active' : 'Archived'}
+                  </span>
+                  {product.active && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Archive ${product.name}? Existing stock history will remain.`
+                          )
+                        )
+                          void post({ action: 'archive-warehouse-product', productId: product.id });
+                      }}
+                      className="rounded-md border border-danger/30 px-2.5 py-1.5 text-xs font-semibold text-danger hover:bg-danger/10"
+                    >
+                      Archive
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {payload.warehouseProducts.length === 0 && (
+              <p className="p-4 text-sm text-muted-foreground">
+                No warehouse products have been added yet.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+      {view !== 'overview' && view !== 'locations' && view !== 'products' && (
         <div className="grid gap-4 xl:grid-cols-2">
           {view === 'receive' && hasPermission('warehouse-receive') && (
             <form
@@ -630,10 +829,10 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                 <label className="text-xs font-semibold">
                   <span className="flex items-center justify-between gap-2">
                     <span>Product</span>
-                    {hasPermission('add-product') && (
+                    {hasPermission('warehouse-receive') && (
                       <button
                         type="button"
-                        onClick={() => setShowProductModal(true)}
+                        onClick={() => setShowWarehouseProductForm((value) => !value)}
                         className="text-[11px] font-bold text-primary hover:underline"
                       >
                         + Add product
@@ -642,12 +841,69 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                   </span>
                   <NiceSelect
                     value={productId}
-                    onChange={setProductId}
+                    onChange={(value) => {
+                      setProductId(value);
+                      const product = payload.warehouseProducts.find((item) => item.id === value);
+                      if (product) setUnit(product.unitOfMeasurement);
+                    }}
                     placeholder="Select product"
-                    options={inventory.map((item) => ({
-                      value: item.id,
-                      label: `${item.name} · ${item.sku}`,
-                    }))}
+                    options={payload.warehouseProducts
+                      .filter((item) => item.active)
+                      .map((item) => ({
+                        value: item.id,
+                        label: `${item.name} · ${item.sku}`,
+                      }))}
+                  />
+                </label>
+                {showWarehouseProductForm && (
+                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 sm:col-span-2">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-xs font-bold text-primary">Add warehouse product</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowWarehouseProductForm(false)}
+                        className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <input
+                        className={input}
+                        value={warehouseProductName}
+                        onChange={(event) => setWarehouseProductName(event.target.value)}
+                        placeholder="Product name"
+                        required
+                      />
+                      <input
+                        className={input}
+                        value={warehouseProductSku}
+                        onChange={(event) => setWarehouseProductSku(event.target.value)}
+                        placeholder="SKU"
+                        required
+                      />
+                      <NiceSelect
+                        value={warehouseProductUnit}
+                        onChange={setWarehouseProductUnit}
+                        options={COMMON_UNITS.map((value) => ({ value, label: value }))}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(event) => void createWarehouseProduct(event)}
+                      disabled={busy}
+                      className="mt-3 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      Save warehouse product
+                    </button>
+                  </div>
+                )}
+                <label className="text-xs font-semibold">
+                  Unit of measurement
+                  <NiceSelect
+                    value={unit}
+                    onChange={setUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -659,6 +915,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="any"
                     value={quantity}
                     onChange={(event) => setQuantity(event.target.value)}
+                    {...numberInput}
                     required
                   />
                 </label>
@@ -671,16 +928,8 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="0.01"
                     value={unitCost}
                     onChange={(event) => setUnitCost(event.target.value)}
+                    {...numberInput}
                     required
-                  />
-                </label>
-                <label className="text-xs font-semibold sm:col-span-2">
-                  Batch / lot
-                  <input
-                    className={input}
-                    value={batchLot}
-                    onChange={(event) => setBatchLot(event.target.value)}
-                    placeholder="Vendor batch or production lot"
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -699,6 +948,16 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     value={invoiceNumber}
                     onChange={(event) => setInvoiceNumber(event.target.value)}
                     placeholder="Reference number"
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  Date received
+                  <input
+                    className={input}
+                    type="date"
+                    value={receivedDate}
+                    onChange={(event) => setReceivedDate(event.target.value)}
+                    required
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -757,16 +1016,25 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                 <label className="text-xs font-semibold">
                   Product
                   <NiceSelect
-                    value={transferProductId}
+                    value={transferStockId}
                     onChange={(value) => {
-                      setTransferProductId(value);
-                      setTransferBatchLot('');
+                      setTransferStockId(value);
+                      const stock = availableProcessedStock.find((item) => item.id === value);
+                      if (stock) setTransferUnit(stock.unit);
                     }}
-                    placeholder="Select product"
-                    options={transferableProducts.map((item) => ({
-                      value: item.productId,
-                      label: `${item.productName} · ${item.sku}`,
+                    placeholder="Select processed product"
+                    options={availableProcessedStock.map((item) => ({
+                      value: item.id,
+                      label: `${item.productName} · ${item.quantity} ${item.unit} available`,
                     }))}
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  Unit of measurement
+                  <NiceSelect
+                    value={transferUnit}
+                    onChange={setTransferUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -778,27 +1046,16 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="any"
                     value={transferQuantity}
                     onChange={(event) => setTransferQuantity(event.target.value)}
+                    {...numberInput}
                     required
-                  />
-                </label>
-                <label className="text-xs font-semibold sm:col-span-2">
-                  Source batch / lot
-                  <NiceSelect
-                    value={transferBatchLot}
-                    onChange={setTransferBatchLot}
-                    placeholder="Select processed batch / lot"
-                    options={transferBatches.map((item) => ({
-                      value: item.batchLot,
-                      label: `${item.batchLot} · ${item.quantity} ${item.unit} available`,
-                    }))}
                   />
                 </label>
               </div>
               <p className="mt-3 text-xs text-muted-foreground">
                 Available in source:{' '}
-                {availableProcessedStock
-                  .filter((item) => item.productId === transferProductId)
-                  .reduce((total, item) => total + item.quantity, 0)}
+                {selectedTransferStock
+                  ? `${selectedTransferStock.quantity} ${selectedTransferStock.unit}`
+                  : 'Select processed stock'}
               </p>
               <button
                 disabled={busy || loading}
@@ -819,46 +1076,34 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                 <h3 className="font-bold">Process / repackage stock</h3>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                Consume raw warehouse stock and create a finished-product batch. Cost is allocated
-                across the output quantity.
+                Consume received warehouse stock and create finished stock. Cost is allocated across
+                the output quantity.
               </p>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="text-xs font-semibold">
                   <span className="flex items-center justify-between gap-2">
                     <span>Input product</span>
-                    {hasPermission('add-product') && (
-                      <button
-                        type="button"
-                        onClick={() => setShowProductModal(true)}
-                        className="text-[11px] font-bold text-primary hover:underline"
-                      >
-                        + Add product
-                      </button>
-                    )}
                   </span>
                   <NiceSelect
-                    value={inputProductId}
+                    value={inputStockId}
                     onChange={(value) => {
-                      setInputProductId(value);
-                      setInputBatchLot('');
+                      setInputStockId(value);
+                      const stock = availableProcessingStock.find((item) => item.id === value);
+                      if (stock) setInputUnit(stock.unit);
                     }}
                     placeholder="Select input"
-                    options={processingProducts.map((item) => ({
-                      value: item.productId,
+                    options={availableProcessingStock.map((item) => ({
+                      value: item.id,
                       label: `${item.productName} · ${item.quantity} ${item.unit} available`,
                     }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
-                  Input batch / lot
+                  Input unit of measurement
                   <NiceSelect
-                    value={inputBatchLot}
-                    onChange={setInputBatchLot}
-                    placeholder="Select received batch / lot"
-                    options={processingBatches.map((item) => ({
-                      value: item.batchLot,
-                      label: `${item.batchLot} · ${item.quantity} ${item.unit} available · ${formatMoney(item.unitCost, settings.currency)}`,
-                    }))}
+                    value={inputUnit}
+                    onChange={setInputUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -870,29 +1115,33 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="any"
                     value={inputQuantity}
                     onChange={(event) => setInputQuantity(event.target.value)}
+                    {...numberInput}
                     required
                   />
                 </label>
                 <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
-                  Only received warehouse batches are available as processing inputs. Processing
+                  Only received warehouse stock lines are available as processing inputs. Processing
                   outputs are the only stock eligible for transfer.
                 </p>
                 <label className="text-xs font-semibold">
                   Output product
                   <NiceSelect
                     value={outputProductId}
-                    onChange={setOutputProductId}
+                    onChange={(value) => {
+                      setOutputProductId(value);
+                      const product = inventory.find((item) => item.id === value);
+                      if (product) setOutputUnit(product.unitOfMeasurement || 'unit');
+                    }}
                     placeholder="Select output"
                     options={inventory.map((item) => ({ value: item.id, label: item.name }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
-                  Output batch / lot
-                  <input
-                    className={input}
-                    value={outputBatchLot}
-                    onChange={(event) => setOutputBatchLot(event.target.value)}
-                    placeholder="Auto-generated if blank"
+                  Output unit of measurement
+                  <NiceSelect
+                    value={outputUnit}
+                    onChange={setOutputUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -904,6 +1153,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="any"
                     value={outputQuantity}
                     onChange={(event) => setOutputQuantity(event.target.value)}
+                    {...numberInput}
                     required
                   />
                 </label>
@@ -916,10 +1166,19 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="0.01"
                     value={processingCost}
                     onChange={(event) => setProcessingCost(event.target.value)}
+                    {...numberInput}
                   />
                 </label>
                 <label className="text-xs font-semibold">
-                  Recorded loss
+                  Loss due to processing · unit
+                  <NiceSelect
+                    value={lossUnit}
+                    onChange={setLossUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  Loss due to processing · quantity
                   <input
                     className={input}
                     type="number"
@@ -927,6 +1186,27 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     step="any"
                     value={lossQuantity}
                     onChange={(event) => setLossQuantity(event.target.value)}
+                    {...numberInput}
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  Off-cut · unit
+                  <NiceSelect
+                    value={offcutUnit}
+                    onChange={setOffcutUnit}
+                    options={COMMON_UNITS.map((value) => ({ value, label: value }))}
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  Off-cut · quantity
+                  <input
+                    className={input}
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={offcutQuantity}
+                    onChange={(event) => setOffcutQuantity(event.target.value)}
+                    {...numberInput}
                   />
                 </label>
               </div>
@@ -940,7 +1220,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
           )}
         </div>
       )}
-      {view === 'release' && (
+      {(view === 'release' || view === 'approvals') && (
         <section
           id="transfers"
           className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card"
@@ -948,10 +1228,13 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
           <div className="flex items-center gap-2">
             <ClipboardList size={16} className="text-primary" />
             <div>
-              <h3 className="font-bold">Transfer approvals & receiving queue</h3>
+              <h3 className="font-bold">
+                {view === 'approvals' ? 'Approval queue' : 'Release and transfer queue'}
+              </h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                Requested transfers are approved here, approved transfers are dispatched here, and
-                dispatched transfers are received here.
+                {view === 'approvals'
+                  ? 'Authorize requested releases, then complete final acceptance with product metadata before POS stock is created.'
+                  : 'Dispatch approved processed stock. Final destination acceptance is completed from the Approvals page.'}
               </p>
             </div>
           </div>
@@ -970,69 +1253,91 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {payload.transfers.map((transfer) => (
-                    <tr key={transfer.id}>
-                      <td className="px-2 py-3 font-semibold">
-                        {transfer.transferNumber}
-                        <span className="block text-muted-foreground">
-                          {new Date(transfer.requestedAt).toLocaleString()}
-                        </span>
-                      </td>
-                      <td className="px-2 py-3">
-                        {
-                          payload.locations.find(
-                            (location) => location.id === transfer.fromLocationId
-                          )?.name
-                        }{' '}
-                        <ArrowRight size={13} className="mx-1 inline" />{' '}
-                        {
-                          payload.locations.find(
-                            (location) => location.id === transfer.toLocationId
-                          )?.name
-                        }
-                      </td>
-                      <td className="px-2 py-3">
-                        {transfer.lines.reduce((sum, line) => sum + line.quantityRequested, 0)}
-                      </td>
-                      <td className="px-2 py-3 capitalize">{transfer.status.replace('-', ' ')}</td>
-                      <td className="px-2 py-3">
-                        {transfer.status === 'requested' && hasPermission('warehouse-approve') && (
-                          <button
-                            type="button"
-                            onClick={() => void approve(transfer)}
-                            className="mr-2 rounded-lg bg-warning/10 px-3 py-1.5 font-bold text-warning hover:bg-warning/20"
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {transfer.status === 'approved' && hasPermission('warehouse-dispatch') && (
-                          <button
-                            type="button"
-                            onClick={() => void dispatch(transfer)}
-                            className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
-                          >
-                            Dispatch
-                          </button>
-                        )}
-                        {['dispatched', 'partially-received'].includes(transfer.status) &&
-                          hasPermission('warehouse-receive-transfer') && (
-                            <button
-                              type="button"
-                              onClick={() => openReceiving(transfer)}
-                              className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
-                            >
-                              Confirm receipt
-                            </button>
-                          )}
-                        {transfer.status === 'received' && (
-                          <span className="inline-flex items-center gap-1 text-success">
-                            <CheckCircle2 size={14} /> Received
+                  {payload.transfers
+                    .filter((transfer) =>
+                      view === 'approvals'
+                        ? ['requested', 'dispatched', 'partially-received'].includes(
+                            transfer.status
+                          )
+                        : true
+                    )
+                    .map((transfer) => (
+                      <tr key={transfer.id}>
+                        <td className="px-2 py-3 font-semibold">
+                          {transfer.transferNumber}
+                          <span className="block text-muted-foreground">
+                            {new Date(transfer.requestedAt).toLocaleString()}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {payload.transfers.length === 0 && (
+                        </td>
+                        <td className="px-2 py-3">
+                          {
+                            payload.locations.find(
+                              (location) => location.id === transfer.fromLocationId
+                            )?.name
+                          }{' '}
+                          <ArrowRight size={13} className="mx-1 inline" />{' '}
+                          {
+                            payload.locations.find(
+                              (location) => location.id === transfer.toLocationId
+                            )?.name
+                          }
+                        </td>
+                        <td className="px-2 py-3">
+                          {transfer.lines.reduce((sum, line) => sum + line.quantityRequested, 0)}
+                        </td>
+                        <td className="px-2 py-3 capitalize">
+                          {transfer.status.replace('-', ' ')}
+                        </td>
+                        <td className="px-2 py-3">
+                          {view === 'approvals' &&
+                            transfer.status === 'requested' &&
+                            hasPermission('warehouse-approve') && (
+                              <button
+                                type="button"
+                                onClick={() => void approve(transfer)}
+                                className="mr-2 rounded-lg bg-warning/10 px-3 py-1.5 font-bold text-warning hover:bg-warning/20"
+                              >
+                                Approve
+                              </button>
+                            )}
+                          {transfer.status === 'approved' &&
+                            hasPermission('warehouse-dispatch') && (
+                              <button
+                                type="button"
+                                onClick={() => void dispatch(transfer)}
+                                className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
+                              >
+                                Dispatch
+                              </button>
+                            )}
+                          {view === 'approvals' &&
+                            ['dispatched', 'partially-received'].includes(transfer.status) &&
+                            hasPermission('warehouse-approve') && (
+                              <button
+                                type="button"
+                                onClick={() => openFinalApproval(transfer)}
+                                className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
+                              >
+                                Review & accept
+                              </button>
+                            )}
+                          {view === 'release' &&
+                            ['dispatched', 'partially-received'].includes(transfer.status) && (
+                              <span className="text-muted-foreground">Awaiting approval</span>
+                            )}
+                          {transfer.status === 'received' && (
+                            <span className="inline-flex items-center gap-1 text-success">
+                              <CheckCircle2 size={14} /> Received
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  {payload.transfers.filter((transfer) =>
+                    view === 'approvals'
+                      ? ['requested', 'dispatched', 'partially-received'].includes(transfer.status)
+                      : true
+                  ).length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-2 py-8 text-center text-muted-foreground">
                         No transfers recorded yet.
@@ -1074,7 +1379,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                     <td className="px-2 py-3">
                       {entry.productName}
                       <span className="block text-muted-foreground">
-                        {entry.sku} · {entry.batchLot}
+                        {entry.sku} · Received {entry.receivedDate || '—'}
                       </span>
                     </td>
                     <td
@@ -1134,106 +1439,65 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
         </section>
       )}
       <Modal
-        open={Boolean(receivingTransfer)}
-        onClose={() => setReceivingTransfer(null)}
-        title="Confirm incoming transfer"
-        subtitle={receivingTransfer?.transferNumber}
-        size="lg"
+        open={Boolean(approvalTransfer && (!approvalProductLine || !approvalProductReady))}
+        onClose={() => setApprovalTransfer(null)}
+        title={
+          approvalProductLine ? 'Approve destination acceptance' : 'Authorize warehouse release'
+        }
+        subtitle={approvalTransfer?.transferNumber}
         footer={
           <>
             <button
               type="button"
-              onClick={() => setReceivingTransfer(null)}
+              onClick={() => setApprovalTransfer(null)}
               className="rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:bg-muted"
             >
               Cancel
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void receiveTransfer()}
+              disabled={busy || approvalNote.trim().length < 3}
+              onClick={() => void authorizeTransfer()}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
-              Confirm receipt
+              {approvalProductLine ? 'Continue to product details' : 'Approve release'}
             </button>
           </>
         }
       >
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Record what physically arrived. Accepted quantities become sellable stock; rejected
-            quantities remain a discrepancy for investigation.
+            {approvalProductLine
+              ? 'Write the final approval note first. The product details form will open next; only its confirmation will add the accepted quantity to POS/Sales.'
+              : 'This authorizes the warehouse to dispatch the requested processed stock. It does not make the item sellable; final acceptance and product metadata are required at the destination.'}
           </p>
-          {receivingTransfer?.lines.map((line) => {
-            const values = receiptLines[line.id] ?? { accepted: '0', rejected: '0', notes: '' };
-            return (
-              <div key={line.id} className="rounded-lg border border-border p-3">
-                <div className="flex justify-between gap-3 text-sm font-semibold">
-                  <span>{line.productName || line.productId}</span>
-                  <span>
-                    Dispatched: {line.quantityDispatched} {line.unit}
-                  </span>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <label className="text-xs font-semibold">
-                    Accepted
-                    <input
-                      className={input}
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={values.accepted}
-                      onChange={(event) =>
-                        setReceiptLines((current) => ({
-                          ...current,
-                          [line.id]: { ...values, accepted: event.target.value },
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="text-xs font-semibold">
-                    Rejected / missing
-                    <input
-                      className={input}
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={values.rejected}
-                      onChange={(event) =>
-                        setReceiptLines((current) => ({
-                          ...current,
-                          [line.id]: { ...values, rejected: event.target.value },
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="text-xs font-semibold">
-                    Notes
-                    <input
-                      className={input}
-                      value={values.notes}
-                      onChange={(event) =>
-                        setReceiptLines((current) => ({
-                          ...current,
-                          [line.id]: { ...values, notes: event.target.value },
-                        }))
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            );
-          })}
+          <label className="block text-sm font-semibold">
+            Approval note
+            <textarea
+              className={`${input} mt-1 min-h-24 resize-y`}
+              value={approvalNote}
+              onChange={(event) => setApprovalNote(event.target.value)}
+              placeholder={
+                approvalProductLine
+                  ? 'Confirm the physical receipt and product details'
+                  : 'Explain why this release is approved'
+              }
+              maxLength={1000}
+            />
+          </label>
         </div>
       </Modal>
       <AddStockModal
-        open={showProductModal}
-        onClose={() => setShowProductModal(false)}
-        editItem={null}
+        open={Boolean(approvalProductDraft && approvalProductLine && approvalProductReady)}
+        onClose={() => {
+          setApprovalProductDraft(null);
+          setApprovalProductLine(null);
+          setApprovalTransfer(null);
+          setApprovalProductReady(false);
+        }}
+        editItem={approvalProductDraft}
         onSave={async (item) => {
-          await upsertInventoryItem(item);
-          setShowProductModal(false);
-          toast.success('Product added. Receive it into the warehouse before processing.');
+          await finalizeTransfer(item);
         }}
       />
     </div>

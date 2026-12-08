@@ -18,6 +18,7 @@ import {
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import { hasPackPricing } from '@/lib/pos/sale-units';
 import { lookupInventoryItem } from '@/lib/pos/local-store';
+import { COMMON_UNITS } from '@/lib/pos/units';
 
 interface AddStockModalProps {
   open: boolean;
@@ -557,12 +558,7 @@ export default function AddStockModal({ open, onClose, editItem, onSave }: AddSt
                 onChange={(unitOfMeasurement) =>
                   setValue('unitOfMeasurement', unitOfMeasurement, { shouldDirty: true })
                 }
-                options={['unit', 'pack', 'carton', 'kg', 'g', 'litre', 'ml', 'box', 'bottle'].map(
-                  (unit) => ({
-                    value: unit,
-                    label: unit,
-                  })
-                )}
+                options={COMMON_UNITS.map((unit) => ({ value: unit, label: unit }))}
               />
             </div>
             <div>
