@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
     const pool = getPosPool();
     const [locations, stock, transfers, ledger, audits, metrics] = await Promise.all([
       pool.query(
-        `SELECT * FROM pos_warehouse_locations WHERE tenant_id = $1 AND active = true ORDER BY kind, name`,
+        `SELECT * FROM pos_warehouse_locations WHERE tenant_id = $1 ORDER BY active DESC, kind, name`,
         [auth.tenantId]
       ),
       pool.query(

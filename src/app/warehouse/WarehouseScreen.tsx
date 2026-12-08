@@ -115,8 +115,12 @@ export default function WarehouseScreen() {
     };
   }, []);
 
-  const warehouses = payload.locations.filter((location) => location.kind === 'warehouse');
-  const stores = payload.locations.filter((location) => location.kind === 'store');
+  const warehouses = payload.locations.filter(
+    (location) => location.kind === 'warehouse' && location.active
+  );
+  const stores = payload.locations.filter(
+    (location) => location.kind === 'store' && location.active
+  );
   const selectedProduct = inventory.find((item) => item.id === productId);
   const selectedTransferProduct = inventory.find((item) => item.id === transferProductId);
   const availableProcessingStock = useMemo(
@@ -317,7 +321,7 @@ export default function WarehouseScreen() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-3 sm:p-5 lg:p-6">
+    <div id="overview" className="mx-auto w-full max-w-screen-2xl space-y-4 p-3 sm:p-5 lg:p-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-primary">
@@ -336,6 +340,30 @@ export default function WarehouseScreen() {
           <RefreshCw size={15} /> Refresh
         </button>
       </div>
+      <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto rounded-xl border border-border bg-card/95 p-2 shadow-card backdrop-blur">
+        {[
+          ['overview', 'Overview'],
+          ['locations', 'Locations'],
+          ['receive', 'Receive'],
+          ['process', 'Process'],
+          ['transfers', 'Release / receive'],
+          ['activity', 'Activity'],
+        ].map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+          >
+            {label}
+          </a>
+        ))}
+        <a
+          href="/reports?view=warehouse-ledger"
+          className="whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+        >
+          Full reports
+        </a>
+      </nav>
       <div className="grid gap-3 sm:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Locations</p>
@@ -368,10 +396,47 @@ export default function WarehouseScreen() {
           <p className="mt-1 text-2xl font-bold">{payload.ledger.length}</p>
         </div>
       </div>
+      <section id="locations" className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold">Locations</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              All active warehouses and selling stores connected to this business.
+            </p>
+          </div>
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+            {payload.locations.length} location{payload.locations.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {payload.locations.map((location) => (
+            <div key={location.id} className="rounded-lg border border-border bg-background p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold">{location.name}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {location.branch || 'No branch assigned'}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-border px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {location.kind === 'warehouse' ? 'Warehouse' : 'Selling store'}
+                </span>
+              </div>
+              <p className="mt-3 text-[11px] text-muted-foreground">
+                {location.active ? 'Active and available for controlled movement' : 'Inactive'}
+              </p>
+            </div>
+          ))}
+          {payload.locations.length === 0 && (
+            <p className="py-4 text-sm text-muted-foreground">No locations have been created yet.</p>
+          )}
+        </div>
+      </section>
       {hasPermission('warehouse-approve') && (
         <form
           onSubmit={createLocation}
-          className="rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
+          id="location-management"
+          className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
         >
           <div className="flex items-center gap-2">
             <Warehouse size={16} className="text-primary" />
@@ -423,7 +488,8 @@ export default function WarehouseScreen() {
         {hasPermission('warehouse-receive') && (
           <form
             onSubmit={receive}
-            className="rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
+            id="receive"
+            className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
           >
             <div className="flex items-center gap-2">
               <Plus size={16} className="text-primary" />
@@ -520,7 +586,8 @@ export default function WarehouseScreen() {
         {hasPermission('warehouse-dispatch') && (
           <form
             onSubmit={createTransfer}
-            className="rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
+            id="transfers"
+            className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
           >
             <div className="flex items-center gap-2">
               <ArrowRight size={16} className="text-primary" />
@@ -596,7 +663,8 @@ export default function WarehouseScreen() {
         {hasPermission('warehouse-process') && (
           <form
             onSubmit={processStock}
-            className="rounded-xl border border-border bg-card p-4 shadow-card sm:col-span-2 [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
+            id="process"
+            className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card sm:col-span-2 [&_label]:flex [&_label]:flex-col [&_label]:gap-1.5"
           >
             <div className="flex items-center gap-2">
               <RefreshCw size={16} className="text-primary" />
@@ -712,7 +780,7 @@ export default function WarehouseScreen() {
           </form>
         )}
       </div>
-      <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+      <section id="activity" className="scroll-mt-16 rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-2">
           <ClipboardList size={16} className="text-primary" />
           <div>
