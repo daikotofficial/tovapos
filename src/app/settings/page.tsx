@@ -32,6 +32,7 @@ import { toast } from 'sonner';
 import { brandForeground, normalizeBrandColor, tenantThemeModeKey } from '@/lib/pos/theme';
 import {
   getProductUsage,
+  hasActiveSubscription,
   isOnPremiseDeployment,
   subscriptionPlans,
   type SubscriptionPlanId,
@@ -62,6 +63,23 @@ function SettingsPageContent() {
   const isOnPremise = isOnPremiseDeployment();
   const productUsage = getProductUsage(settings.subscriptionPlanId, inventory.length);
   const planOptions = Object.values(subscriptionPlans);
+  const subscriptionIsActive = hasActiveSubscription(settings);
+  const subscriptionExpiry = settings.subscriptionRenewsAt
+    ? new Date(settings.subscriptionRenewsAt)
+    : null;
+  const hasValidExpiry = Boolean(subscriptionExpiry && Number.isFinite(subscriptionExpiry.getTime()));
+  const expiryLabel = hasValidExpiry
+    ? subscriptionExpiry!.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : 'Not set';
+  const subscriptionState = subscriptionIsActive
+    ? 'Active'
+    : settings.subscriptionStatus === 'active'
+      ? 'Expired or incomplete'
+      : settings.subscriptionStatus ?? 'Not active';
   const isViewOnly = Boolean(
     currentUser?.permissions.includes('view-only') &&
     currentUser.role !== 'owner' &&
@@ -237,7 +255,7 @@ function SettingsPageContent() {
                   <CreditCard size={16} className="text-primary" />
                   <span className="text-sm font-semibold">Subscription & Plan</span>
                 </div>
-                <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-4">
                   <div className="rounded-lg bg-muted/40 px-4 py-3">
                     <p className="text-xs font-bold uppercase text-muted-foreground">
                       Current plan
@@ -260,8 +278,18 @@ function SettingsPageContent() {
                   </div>
                   <div className="rounded-lg bg-muted/40 px-4 py-3">
                     <p className="text-xs font-bold uppercase text-muted-foreground">Status</p>
-                    <p className="mt-1 text-lg font-bold capitalize">
-                      {settings.subscriptionStatus ?? 'active'}
+                    <p className={`mt-1 text-lg font-bold ${subscriptionIsActive ? 'text-primary' : 'text-warning'}`}>
+                      {subscriptionState}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {subscriptionIsActive ? 'Your account can use subscribed features.' : 'Renew or contact support to restore access.'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-muted/40 px-4 py-3">
+                    <p className="text-xs font-bold uppercase text-muted-foreground">Renewal date</p>
+                    <p className="mt-1 text-lg font-bold">{expiryLabel}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {hasValidExpiry ? 'Subscription access ends on this date.' : 'A valid renewal date is required.'}
                     </p>
                   </div>
                 </div>
@@ -283,7 +311,8 @@ function SettingsPageContent() {
                 </div>
                 <div className="grid grid-cols-1 gap-3 border-t border-border p-5 lg:grid-cols-3">
                   {planOptions.map((plan) => {
-                    const active = (form.subscriptionPlanId ?? 'starter') === plan.id;
+                    const active = (settings.subscriptionPlanId ?? 'starter') === plan.id;
+                    const currentAndActive = active && subscriptionIsActive;
                     const planPrice =
                       billingCycle === 'yearly' && plan.monthlyPrice
                         ? Math.round(plan.monthlyPrice * 12 * 0.95)
@@ -316,16 +345,18 @@ function SettingsPageContent() {
                         <button
                           type="button"
                           onClick={() => void changePlan(plan.id)}
-                          disabled={active || payingPlan !== null}
+                          disabled={currentAndActive || payingPlan !== null}
                           className="mt-4 rounded-lg border border-border px-3 py-2 text-sm font-semibold disabled:opacity-60"
                         >
-                          {active
+                          {currentAndActive
                             ? 'Current plan'
                             : payingPlan === plan.id
                               ? 'Opening Paystack…'
                               : plan.id === 'delux'
                                 ? 'Contact sales'
-                                : `Subscribe to ${plan.name}`}
+                                : active
+                                  ? `Renew ${plan.name}`
+                                  : `Subscribe to ${plan.name}`}
                         </button>
                       </div>
                     );

@@ -351,11 +351,28 @@ export async function ensureSecuritySchema(): Promise<void> {
           selling_price numeric CHECK (selling_price IS NULL OR selling_price >= 0),
           expiry_date date,
           state text NOT NULL DEFAULT 'available' CHECK (state IN ('available', 'reserved', 'in-transit', 'quarantined')),
+          source_type text NOT NULL DEFAULT 'received' CHECK (source_type IN ('received', 'processed')),
           version bigint NOT NULL DEFAULT 1,
           updated_at timestamptz NOT NULL DEFAULT now(),
           PRIMARY KEY (tenant_id, id),
           FOREIGN KEY (tenant_id, location_id) REFERENCES pos_warehouse_locations(tenant_id, id)
         );
+
+        ALTER TABLE pos_warehouse_stock
+          ADD COLUMN IF NOT EXISTS source_type text NOT NULL DEFAULT 'received';
+
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = 'pos_warehouse_stock'::regclass
+              AND conname = 'pos_warehouse_stock_source_type_check'
+          ) THEN
+            ALTER TABLE pos_warehouse_stock
+              ADD CONSTRAINT pos_warehouse_stock_source_type_check
+              CHECK (source_type IN ('received', 'processed'));
+          END IF;
+        END $$;
 
         CREATE UNIQUE INDEX IF NOT EXISTS pos_warehouse_stock_key_idx
           ON pos_warehouse_stock (tenant_id, location_id, product_id, batch_lot, state);

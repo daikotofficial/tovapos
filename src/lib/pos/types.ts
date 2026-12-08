@@ -336,6 +336,7 @@ export type Permission =
 
 export type WarehouseLocationKind = 'warehouse' | 'store';
 export type WarehouseStockState = 'available' | 'reserved' | 'in-transit' | 'quarantined';
+export type WarehouseStockSource = 'received' | 'processed';
 export type WarehouseTransferStatus =
   | 'draft'
   | 'requested'
@@ -368,6 +369,7 @@ export interface WarehouseStock {
   sellingPrice?: number;
   expiryDate?: string;
   state: WarehouseStockState;
+  sourceType: WarehouseStockSource;
   updatedAt: string;
 }
 

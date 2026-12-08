@@ -90,6 +90,7 @@ function stockFromRow(row: Record<string, unknown>): WarehouseStock {
     sellingPrice: row.selling_price == null ? undefined : Number(row.selling_price),
     expiryDate: row.expiry_date ? String(row.expiry_date).slice(0, 10) : undefined,
     state: row.state as WarehouseStock['state'],
+    sourceType: (row.source_type || 'received') as WarehouseStock['sourceType'],
     updatedAt: new Date(String(row.updated_at)).toISOString(),
   };
 }
@@ -180,10 +181,20 @@ export async function GET(request: NextRequest) {
         [auth.tenantId]
       ),
     ]);
+    const locationList = locations.rows.map(locationFromRow);
+    const locationById = new Map(locationList.map((location) => [location.id, location]));
+    const privileged = ['owner', 'super-admin', 'manager'].includes(auth.user.role);
+    const userBranch = auth.user.branch?.trim();
+    const visibleTransfers = transfers.rows
+      .map((row) => row.data as WarehouseTransfer)
+      .filter((transfer) => {
+        if (!userBranch || privileged) return true;
+        return locationById.get(transfer.toLocationId)?.branch === userBranch;
+      });
     return NextResponse.json({
-      locations: locations.rows.map(locationFromRow),
+      locations: locationList,
       stock: stock.rows.map(stockFromRow),
-      transfers: transfers.rows.map((row) => row.data as WarehouseTransfer),
+      transfers: visibleTransfers,
       ledger: ledger.rows.map(ledgerFromRow),
       audits: audits.rows,
       metrics: {
@@ -336,7 +347,7 @@ export async function POST(request: NextRequest) {
               [existingQuantity + quantity, unit, resultingCost, expiryDate, auth.tenantId, stockId]
             )
           : await client.query(
-              `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+              `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'received') RETURNING *`,
               [
                 auth.tenantId,
                 stockId,
@@ -482,7 +493,7 @@ export async function POST(request: NextRequest) {
           const quantity = positive(input.quantity, 'Input quantity');
           const stock = (
             await client.query(
-              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' FOR UPDATE`,
+              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='received' FOR UPDATE`,
               [auth.tenantId, locationId, productId, batchLot]
             )
           ).rows[0];
@@ -594,7 +605,7 @@ export async function POST(request: NextRequest) {
             nonNegative(output.unitCost ?? outputUnitCost, 'Output unit cost') || outputUnitCost;
           const stockId = `wstock-${randomUUID()}`;
           await client.query(
-            `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,unit_cost=EXCLUDED.unit_cost,version=pos_warehouse_stock.version+1,updated_at=now()`,
+            `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'processed') ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,unit_cost=EXCLUDED.unit_cost,source_type='processed',version=pos_warehouse_stock.version+1,updated_at=now()`,
             [
               auth.tenantId,
               stockId,
@@ -783,6 +794,23 @@ export async function POST(request: NextRequest) {
             );
           transferKeys.add(key);
         }
+        for (const line of lines) {
+          const stock = (
+            await client.query(
+              `SELECT quantity FROM pos_warehouse_stock
+               WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4
+                 AND state='available' AND source_type='processed'
+               FOR SHARE`,
+              [auth.tenantId, fromLocationId, line.productId, line.batchLot]
+            )
+          ).rows[0];
+          if (!stock || Number(stock.quantity) < line.quantityRequested)
+            throw new HttpError(
+              409,
+              `${line.productName || line.productId} is not available as processed warehouse stock in the requested quantity`,
+              'INSUFFICIENT_PROCESSED_STOCK'
+            );
+        }
         const id = `transfer-${randomUUID()}`;
         const transferNumber = `TRF-${Date.now().toString(36).toUpperCase()}`;
         const transfer: WarehouseTransfer = {
@@ -850,7 +878,7 @@ export async function POST(request: NextRequest) {
           const quantity = line.quantityRequested;
           const stock = (
             await client.query(
-              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' FOR UPDATE`,
+              `SELECT * FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='processed' FOR UPDATE`,
               [auth.tenantId, transfer.fromLocationId, line.productId, line.batchLot]
             )
           ).rows[0];
