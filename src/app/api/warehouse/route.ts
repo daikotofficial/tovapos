@@ -538,7 +538,7 @@ export async function POST(request: NextRequest) {
           const lossStock = (
             await client.query(
               `SELECT * FROM pos_warehouse_stock
-               WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available'
+               WHERE tenant_id=$1 AND location_id=$2 AND product_id=$3 AND batch_lot=$4 AND state='available' AND source_type='received'
                FOR SHARE`,
               [auth.tenantId, locationId, lossInput.productId, lossInput.batchLot]
             )
@@ -605,7 +605,7 @@ export async function POST(request: NextRequest) {
             nonNegative(output.unitCost ?? outputUnitCost, 'Output unit cost') || outputUnitCost;
           const stockId = `wstock-${randomUUID()}`;
           await client.query(
-            `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'processed') ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,unit_cost=EXCLUDED.unit_cost,source_type='processed',version=pos_warehouse_stock.version+1,updated_at=now()`,
+            `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'processed') ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state,source_type) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,unit_cost=EXCLUDED.unit_cost,version=pos_warehouse_stock.version+1,updated_at=now()`,
             [
               auth.tenantId,
               stockId,
@@ -1033,7 +1033,7 @@ export async function POST(request: NextRequest) {
           if (accepted > 0) {
             if (destination.kind !== 'store') {
               await client.query(
-                `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,version=pos_warehouse_stock.version+1,updated_at=now()`,
+                `INSERT INTO pos_warehouse_stock (tenant_id,id,location_id,product_id,product_name,sku,batch_lot,quantity,unit,unit_cost,selling_price,expiry_date,source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'received') ON CONFLICT (tenant_id,location_id,product_id,batch_lot,state,source_type) DO UPDATE SET quantity=pos_warehouse_stock.quantity+EXCLUDED.quantity,version=pos_warehouse_stock.version+1,updated_at=now()`,
                 [
                   auth.tenantId,
                   stockId,

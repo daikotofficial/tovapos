@@ -374,8 +374,9 @@ export async function ensureSecuritySchema(): Promise<void> {
           END IF;
         END $$;
 
-        CREATE UNIQUE INDEX IF NOT EXISTS pos_warehouse_stock_key_idx
-          ON pos_warehouse_stock (tenant_id, location_id, product_id, batch_lot, state);
+        DROP INDEX IF EXISTS pos_warehouse_stock_key_idx;
+        CREATE UNIQUE INDEX pos_warehouse_stock_key_idx
+          ON pos_warehouse_stock (tenant_id, location_id, product_id, batch_lot, state, source_type);
         CREATE INDEX IF NOT EXISTS pos_warehouse_stock_location_idx
           ON pos_warehouse_stock (tenant_id, location_id, updated_at DESC);
 
