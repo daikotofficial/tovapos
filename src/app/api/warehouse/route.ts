@@ -221,7 +221,10 @@ export async function POST(request: NextRequest) {
           ? 'warehouse-dispatch'
           : action === 'process'
             ? 'warehouse-process'
-            : action === 'approve-transfer' || action === 'create-location'
+            : action === 'approve-transfer' ||
+                action === 'create-location' ||
+                action === 'update-location' ||
+                action === 'delete-location'
               ? 'warehouse-approve'
               : 'warehouse-receive';
     const auth = await authFor(request, true, permission);
@@ -293,6 +296,111 @@ export async function POST(request: NextRequest) {
         );
         await client.query('COMMIT');
         return NextResponse.json(response, { status: 201 });
+      }
+
+      if (action === 'update-location') {
+        const locationId = text(body.locationId);
+        const name = text(body.name);
+        const kind = text(body.kind);
+        const branch = text(body.branch) || (kind === 'warehouse' ? name : '');
+        if (!locationId || !name || !['warehouse', 'store'].includes(kind))
+          throw new HttpError(400, 'Location, name, and type are required', 'VALIDATION_ERROR');
+        if (kind === 'store' && !branch)
+          throw new HttpError(400, 'A store location needs a branch name', 'VALIDATION_ERROR');
+        const existing = (
+          await client.query(
+            `SELECT * FROM pos_warehouse_locations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
+            [auth.tenantId, locationId]
+          )
+        ).rows[0];
+        if (!existing) throw new HttpError(404, 'Location was not found', 'LOCATION_NOT_FOUND');
+        if (String(existing.kind) !== kind) {
+          const dependencies = await client.query(
+            `SELECT
+               EXISTS (SELECT 1 FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND quantity > 0) AS has_stock,
+               EXISTS (SELECT 1 FROM pos_warehouse_transfers WHERE tenant_id=$1 AND status NOT IN ('received','cancelled') AND (from_location_id=$2 OR to_location_id=$2)) AS has_transfers`,
+            [auth.tenantId, locationId]
+          );
+          if (dependencies.rows[0]?.has_stock || dependencies.rows[0]?.has_transfers)
+            throw new HttpError(
+              409,
+              'A location with stock or open transfers cannot change type',
+              'LOCATION_IN_USE'
+            );
+        }
+        const result = await client.query(
+          `UPDATE pos_warehouse_locations SET name=$1, kind=$2, branch=$3, updated_at=now()
+           WHERE tenant_id=$4 AND id=$5 RETURNING *`,
+          [name, kind, branch, auth.tenantId, locationId]
+        );
+        const response = { location: locationFromRow(result.rows[0]) };
+        await client.query(
+          `INSERT INTO pos_audit_log (tenant_id,user_id,action,entity_type,entity_id,operation_id,before_data,after_data,metadata)
+           VALUES ($1,$2,'warehouse.location.updated','warehouse_location',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
+          [
+            auth.tenantId,
+            auth.user.id,
+            locationId,
+            opId,
+            JSON.stringify(locationFromRow(existing)),
+            JSON.stringify(response.location),
+            JSON.stringify({ performedByName: auth.user.name, performedByRole: auth.user.role }),
+          ]
+        );
+        await client.query(
+          `UPDATE pos_idempotency_keys SET response_status=200,response_body=$3::jsonb,completed_at=now() WHERE tenant_id=$1 AND idempotency_key=$2`,
+          [auth.tenantId, `warehouse:${opId}`, JSON.stringify(response)]
+        );
+        await client.query('COMMIT');
+        return NextResponse.json(response);
+      }
+
+      if (action === 'delete-location') {
+        const locationId = text(body.locationId);
+        if (!locationId) throw new HttpError(400, 'Location is required', 'VALIDATION_ERROR');
+        const existing = (
+          await client.query(
+            `SELECT * FROM pos_warehouse_locations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
+            [auth.tenantId, locationId]
+          )
+        ).rows[0];
+        if (!existing) throw new HttpError(404, 'Location was not found', 'LOCATION_NOT_FOUND');
+        const dependencies = await client.query(
+          `SELECT
+             EXISTS (SELECT 1 FROM pos_warehouse_stock WHERE tenant_id=$1 AND location_id=$2 AND quantity > 0) AS has_stock,
+             EXISTS (SELECT 1 FROM pos_warehouse_transfers WHERE tenant_id=$1 AND status NOT IN ('received','cancelled') AND (from_location_id=$2 OR to_location_id=$2)) AS has_transfers`,
+          [auth.tenantId, locationId]
+        );
+        if (dependencies.rows[0]?.has_stock || dependencies.rows[0]?.has_transfers)
+          throw new HttpError(
+            409,
+            'Move or close the stock and open transfers before archiving this location',
+            'LOCATION_IN_USE'
+          );
+        const result = await client.query(
+          `UPDATE pos_warehouse_locations SET active=false, updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+          [auth.tenantId, locationId]
+        );
+        const response = { location: locationFromRow(result.rows[0]) };
+        await client.query(
+          `INSERT INTO pos_audit_log (tenant_id,user_id,action,entity_type,entity_id,operation_id,before_data,after_data,metadata)
+           VALUES ($1,$2,'warehouse.location.archived','warehouse_location',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
+          [
+            auth.tenantId,
+            auth.user.id,
+            locationId,
+            opId,
+            JSON.stringify(locationFromRow(existing)),
+            JSON.stringify(response.location),
+            JSON.stringify({ performedByName: auth.user.name, performedByRole: auth.user.role }),
+          ]
+        );
+        await client.query(
+          `UPDATE pos_idempotency_keys SET response_status=200,response_body=$3::jsonb,completed_at=now() WHERE tenant_id=$1 AND idempotency_key=$2`,
+          [auth.tenantId, `warehouse:${opId}`, JSON.stringify(response)]
+        );
+        await client.query('COMMIT');
+        return NextResponse.json(response);
       }
 
       if (action === 'receive') {
