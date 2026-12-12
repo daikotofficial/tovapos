@@ -17,7 +17,7 @@ import { loyaltyRedemption } from '@/lib/pos/loyalty';
 import { normalizeCustomerPhone } from '@/lib/pos/customer';
 import Modal from '@/components/ui/Modal';
 import { getOpenSalesShift } from '@/lib/pos/sales-shift';
-import { updateCustomerDisplay } from '@/lib/customer-display/connector';
+import { writeCustomerDisplay } from '@/lib/customer-display/web-serial';
 
 export interface CartItem {
   id: string;
@@ -192,14 +192,12 @@ export default function CheckoutScreen() {
 
   useEffect(() => {
     if (!isHydrated || typeof window === 'undefined') return;
-    const token = window.localStorage.getItem('tovapos.customerDisplay.token');
-    if (!token) return;
     const timer = window.setTimeout(() => {
       const currentItem = cart[cart.length - 1];
       const itemLine = currentItem
         ? `${currentItem.name} x${currentItem.quantity} ${formatMoney(currentItem.unitPrice * currentItem.quantity, settings.currency)}`
         : 'Ready for next customer';
-      void updateCustomerDisplay([itemLine, `TOTAL ${formatMoney(amountToPay, settings.currency)}`]).catch(() => undefined);
+      void writeCustomerDisplay([itemLine, `TOTAL ${formatMoney(amountToPay, settings.currency)}`]).catch(() => undefined);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [amountToPay, cart, isHydrated, settings.currency]);
