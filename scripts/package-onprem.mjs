@@ -24,6 +24,7 @@ await cp(path.join(root, '.next', 'static'), path.join(output, '.next', 'static'
 });
 await cp(path.join(root, 'public'), path.join(output, 'public'), { recursive: true });
 await cp(path.join(root, 'scripts', 'print-agent.mjs'), path.join(output, 'print-agent.mjs'));
+await cp(path.join(root, 'scripts', 'customer-display-agent.mjs'), path.join(output, 'customer-display-agent.mjs'));
 await cp(path.join(root, '.env.onprem.example'), path.join(output, '.env.example'));
 
 const readme = `# TOVAPOS on-premise package

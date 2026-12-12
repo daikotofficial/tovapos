@@ -10,6 +10,7 @@ $Data = Join-Path $InstallRoot 'data'
 $Backups = Join-Path $InstallRoot 'backups'
 $Port = 4028
 $PrintAgent = Join-Path $AppRoot 'print-agent.mjs'
+$DisplayAgent = Join-Path $AppRoot 'customer-display-agent.mjs'
 $DbPort = 55433
 $DbName = 'tovapos_local'
 $DbUser = 'tovapos_app'
@@ -27,6 +28,12 @@ Require-File (Join-Path $Postgres 'bin\createdb.exe')
 Require-File (Join-Path $AppRoot 'server.js')
 
 New-Item -ItemType Directory -Force -Path $Data, $Backups | Out-Null
+$DisplayTokenFile = Join-Path $Data 'customer-display-token.txt'
+if (-not (Test-Path -LiteralPath $DisplayTokenFile)) {
+  $DisplayTokenBytes = New-Object byte[] 32
+  [System.Security.Cryptography.RandomNumberGenerator]::Fill($DisplayTokenBytes)
+  [Convert]::ToBase64String($DisplayTokenBytes) | Set-Content -LiteralPath $DisplayTokenFile -NoNewline
+}
 $PgData = Join-Path $Data 'postgres'
 $PgCtl = Join-Path $Postgres 'bin\pg_ctl.exe'
 $InitDb = Join-Path $Postgres 'bin\initdb.exe'
@@ -135,6 +142,16 @@ if (Test-Path $PrintAgent) {
   } catch { $printReady = $false }
   if (-not $printReady) {
     Start-Process -FilePath (Join-Path $Runtime "node.exe") -ArgumentList @($PrintAgent) -WorkingDirectory $AppRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Data "printer.log") -RedirectStandardError (Join-Path $Data "printer-error.log") | Out-Null
+  }
+}
+
+if (Test-Path $DisplayAgent) {
+  $env:TOVAPOS_DISPLAY_TOKEN = (Get-Content -LiteralPath $DisplayTokenFile -Raw).Trim()
+  try {
+    $displayReady = (Invoke-WebRequest -Uri 'http://127.0.0.1:4320/health' -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200
+  } catch { $displayReady = $false }
+  if (-not $displayReady) {
+    Start-Process -FilePath (Join-Path $Runtime 'node.exe') -ArgumentList @($DisplayAgent) -WorkingDirectory $AppRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Data 'customer-display.log') -RedirectStandardError (Join-Path $Data 'customer-display-error.log') | Out-Null
   }
 }
 

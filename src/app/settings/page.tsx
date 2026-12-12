@@ -21,6 +21,7 @@ import {
   EyeOff,
   Plus,
   Trash2,
+  MonitorSmartphone,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import PermissionGate from '@/components/PermissionGate';
@@ -30,6 +31,14 @@ import { BusinessSettings, BusinessMode, InventoryItem } from '@/lib/pos/types';
 import AppImage from '@/components/ui/AppImage';
 import { toast } from 'sonner';
 import { brandForeground, normalizeBrandColor, tenantThemeModeKey } from '@/lib/pos/theme';
+import {
+  getCustomerDisplayDevices,
+  pairCustomerDisplay,
+  saveCustomerDisplayPath,
+  saveCustomerDisplayToken,
+  updateCustomerDisplay,
+  type CustomerDisplayDevice,
+} from '@/lib/customer-display/connector';
 import {
   getProductUsage,
   hasActiveSubscription,
@@ -217,6 +226,7 @@ function SettingsPageContent() {
         <AccountSecurityCard />
       </div>
       <WorkstationPrinterCard />
+      <CustomerDisplayCard />
       {!isViewOnly && (
         <PermissionGate permission="settings">
           <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:space-y-5 sm:p-6">
@@ -1376,6 +1386,109 @@ function WorkstationPrinterCard() {
               {startingPrinter ? 'Testing...' : printerReady ? 'Printer ready' : 'Test printer'}
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CustomerDisplayCard() {
+  const [token, setToken] = useState('');
+  const [devices, setDevices] = useState<CustomerDisplayDevice[]>([]);
+  const [selectedPath, setSelectedPath] = useState('');
+  const [status, setStatus] = useState('Not connected');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setToken(window.localStorage.getItem('tovapos.customerDisplay.token') || '');
+  }, []);
+
+  const scan = async () => {
+    setBusy(true);
+    try {
+      const result = await getCustomerDisplayDevices();
+      setDevices(result.devices);
+      const candidate = result.devices.find((device) => device.isCandidate);
+      if (candidate) {
+        setSelectedPath(candidate.path);
+        setStatus(`Found supported USB display on ${candidate.path}`);
+      } else {
+        setStatus('No supported USB display found. Check the connector and cable.');
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Display connector is not running.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pair = async () => {
+    setBusy(true);
+    try {
+      saveCustomerDisplayToken(token);
+      const result = await pairCustomerDisplay(selectedPath || undefined);
+      saveCustomerDisplayPath(result.device.path);
+      setSelectedPath(result.device.path);
+      setStatus(`Paired with ${result.device.path} at ${result.baudRate} baud.`);
+      toast.success('Customer display paired successfully.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to pair the customer display.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async () => {
+    setBusy(true);
+    try {
+      saveCustomerDisplayToken(token);
+      await updateCustomerDisplay(['TOVAPOS DISPLAY', 'TEST SUCCESS'], selectedPath || undefined);
+      setStatus('Test message sent. Confirm it is visible on the display.');
+      toast.success('Test message sent to the customer display.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to write to the customer display.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl px-3 pt-4 sm:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <MonitorSmartphone size={16} className="shrink-0 text-primary" />
+          <div>
+            <span className="text-sm font-semibold">Customer display</span>
+            <p className="text-xs text-muted-foreground">Automatic USB/VFD setup for this checkout computer.</p>
+          </div>
+        </div>
+        <div className="space-y-3 p-4 sm:p-5">
+          <p className="text-xs leading-5 text-muted-foreground">
+            The connector identifies the CECON display by USB identity, so a different COM number will not break setup. Run the local customer-display connector on this computer first.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+            <input
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="Paste the connector pairing token"
+              className="min-h-10 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+              type="password"
+              autoComplete="off"
+            />
+            <button type="button" onClick={scan} disabled={busy} className="min-h-10 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground disabled:opacity-60">
+              {busy ? 'Working…' : 'Scan USB displays'}
+            </button>
+          </div>
+          {devices.length > 0 && (
+            <select value={selectedPath} onChange={(event) => setSelectedPath(event.target.value)} className="min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm">
+              {devices.map((device) => <option key={device.path} value={device.path}>{device.path} · {device.vendorId || 'unknown'}:{device.productId || 'unknown'}{device.isCandidate ? ' · supported' : ''}</option>)}
+            </select>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={pair} disabled={busy || !token} className="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60">Pair selected display</button>
+            <button type="button" onClick={test} disabled={busy || !token} className="min-h-10 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground disabled:opacity-60">Send test message</button>
+          </div>
+          <p className="text-xs text-muted-foreground" role="status">{status}</p>
         </div>
       </div>
     </div>

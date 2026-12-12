@@ -50,6 +50,7 @@
     "serve": "next start",
     "type-check": "tsc --noEmit",
     "print-agent": "node scripts/print-agent.mjs",
+    "customer-display-agent": "node scripts/customer-display-agent.mjs",
     "test:security": "node scripts/verify-security.mjs",
     "test:warehouse": "node --test scripts/verify-warehouse-rules.mjs",
     "reconcile:sales": "node scripts/reconcile-sale-index.mjs",
@@ -72,6 +73,7 @@
     "react-dom": "19.0.3",
     "react-hook-form": "^7.76.0",
     "recharts": "^2.15.2",
+    "serialport": "^13.0.0",
     "sonner": "^1.7.4"
   },
   "devDependencies": {
