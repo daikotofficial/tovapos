@@ -25,6 +25,7 @@ declare global {
 
 let activePort: SerialPortLike | null = null;
 let activePathOpen = false;
+let writeQueue = Promise.resolve();
 
 const getSerial = () => {
   if (typeof navigator === 'undefined' || !navigator.serial) {
@@ -77,13 +78,19 @@ export const connectPreviouslyApprovedCustomerDisplay = async () => {
   return port;
 };
 
-export const writeCustomerDisplay = async (lines: string[]) => {
+const writeCustomerDisplayNow = async (lines: string[]) => {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       let port = activePort;
-      if (!port) port = await connectPreviouslyApprovedCustomerDisplay();
-      if (!port || !port.writable) return false;
+      if (!port || !port.writable) {
+        await activePort?.close().catch(() => undefined);
+        activePort = null;
+        activePathOpen = false;
+        port = await connectPreviouslyApprovedCustomerDisplay();
+      }
+      if (!port) return false;
       await ensureOpen(port);
+      if (!port.writable) throw new Error('The customer display USB port is not writable.');
       const writer = port.writable.getWriter();
       try {
         await writer.write(buildVfdMessage(lines));
@@ -99,6 +106,12 @@ export const writeCustomerDisplay = async (lines: string[]) => {
     }
   }
   return false;
+};
+
+export const writeCustomerDisplay = (lines: string[]) => {
+  const operation = writeQueue.then(() => writeCustomerDisplayNow(lines));
+  writeQueue = operation.then(() => undefined, () => undefined);
+  return operation;
 };
 
 export const testCustomerDisplay = () => writeCustomerDisplay(['TOVAPOS DISPLAY', 'TEST SUCCESS']);
