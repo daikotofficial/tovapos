@@ -33,11 +33,7 @@ import { isExpired, isExpiringSoon } from '@/lib/pos/stock';
 
 function NairaIcon({ size = 18 }: { size?: number }) {
   return (
-    <span
-      aria-hidden="true"
-      className="font-bold leading-none"
-      style={{ fontSize: size * 0.95 }}
-    >
+    <span aria-hidden="true" className="font-bold leading-none" style={{ fontSize: size * 0.95 }}>
       ₦
     </span>
   );
@@ -315,7 +311,6 @@ export default function DashboardPage() {
     const today = now.toISOString().slice(0, 10);
     const month = today.slice(0, 7);
     try {
-
       const [allTime, todayResult, monthResult, nextInventoryMetrics] = await Promise.all([
         loadSalesMetrics(),
         loadSalesMetrics({ from: today, to: today }),
@@ -443,14 +438,17 @@ export default function DashboardPage() {
       monthProfit: metricMonthProfit,
       expenseTotal: metricExpenseTotal,
       monthExpenseTotal: metricMonthExpenseTotal,
-      netProfit: (monthMetrics?.netProfit ?? (metricGrossProfit - metricExpenseTotal)),
+      netProfit: monthMetrics?.netProfit ?? metricGrossProfit - metricExpenseTotal,
       monthNetProfit: metricMonthProfit - metricMonthExpenseTotal,
       stockValue: metricStockValue,
       retailStockValue,
       potentialMargin: metricPotentialMargin,
       stockAlerts,
       stockAlertCount: inventoryMetrics
-        ? inventoryMetrics.lowStock + inventoryMetrics.outOfStock + inventoryMetrics.expired + inventoryMetrics.expiringSoon
+        ? inventoryMetrics.lowStock +
+          inventoryMetrics.outOfStock +
+          inventoryMetrics.expired +
+          inventoryMetrics.expiringSoon
         : stockAlerts.length,
       expiredCount: inventoryMetrics?.expired ?? expiredItems.length,
       expiringSoonCount: inventoryMetrics?.expiringSoon ?? expiringSoonItems.length,
@@ -459,7 +457,8 @@ export default function DashboardPage() {
       cashSales: monthMetrics?.cashSales ?? salesMetrics?.cashSales ?? cashSales,
       nonCashSales: monthMetrics?.nonCashSales ?? salesMetrics?.nonCashSales ?? nonCashSales,
       vatCollected:
-        monthMetrics?.vatCollected ?? salesMetrics?.vatCollected ??
+        monthMetrics?.vatCollected ??
+        salesMetrics?.vatCollected ??
         completedSales
           .filter((sale) => sale.paymentMethod !== 'credit')
           .reduce((sum, sale) => sum + Number(sale.taxAmount || 0), 0),
@@ -467,7 +466,16 @@ export default function DashboardPage() {
       expenseCategories: metricExpenseCategories,
       totalProducts: inventoryMetrics?.totalProducts ?? inventory.length,
     };
-  }, [expenses, inventory, inventoryMetrics, monthMetrics, sales, salesMetrics, settings, todayMetrics]);
+  }, [
+    expenses,
+    inventory,
+    inventoryMetrics,
+    monthMetrics,
+    sales,
+    salesMetrics,
+    settings,
+    todayMetrics,
+  ]);
 
   const kpis = [
     {
@@ -533,8 +541,24 @@ export default function DashboardPage() {
                     <span className="rounded-md bg-white/10 px-3 py-1 text-xs font-semibold text-white/70">
                       {pendingSyncCount} pending sync
                     </span>
-                    <span className="rounded-md bg-white/10 px-3 py-1 text-xs font-semibold text-white/70">Updated {metricsUpdatedAt ? metricsUpdatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'waiting'}</span>
-                    <button type="button" onClick={() => void refreshMetrics()} disabled={isRefreshingMetrics} className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1 text-xs font-semibold text-white/80 hover:bg-white/10 disabled:opacity-60"><RefreshCw size={13} className={isRefreshingMetrics ? 'animate-spin' : ''} /> Refresh</button>
+                    <span className="rounded-md bg-white/10 px-3 py-1 text-xs font-semibold text-white/70">
+                      Updated{' '}
+                      {metricsUpdatedAt
+                        ? metricsUpdatedAt.toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'waiting'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void refreshMetrics()}
+                      disabled={isRefreshingMetrics}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1 text-xs font-semibold text-white/80 hover:bg-white/10 disabled:opacity-60"
+                    >
+                      <RefreshCw size={13} className={isRefreshingMetrics ? 'animate-spin' : ''} />{' '}
+                      Refresh
+                    </button>
                   </div>
                 </div>
 
@@ -612,7 +636,7 @@ export default function DashboardPage() {
                   </div>
                   <TrendingUp size={18} className="text-primary" />
                 </div>
-                <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+                <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin lg:block">
                   <table className="w-full min-w-[760px]">
                     <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                       <tr>
@@ -655,6 +679,48 @@ export default function DashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <div className="space-y-3 p-3 lg:hidden">
+                  {data.topProducts.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      No product sales yet.
+                    </p>
+                  ) : (
+                    data.topProducts.map((product) => (
+                      <article key={product.name} className="rounded-lg border border-border p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="min-w-0 break-words text-sm font-semibold">
+                            {product.name}
+                          </h3>
+                          <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-medium">
+                            {product.qty} units
+                          </span>
+                        </div>
+                        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                          <div className="rounded-md bg-muted/40 p-2">
+                            <dt className="text-muted-foreground">Revenue</dt>
+                            <dd className="mt-0.5 font-semibold">
+                              {formatMoney(product.revenue, settings.currency)}
+                            </dd>
+                          </div>
+                          <div className="rounded-md bg-muted/40 p-2">
+                            <dt className="text-muted-foreground">Profit</dt>
+                            <dd className="mt-0.5 font-semibold text-success">
+                              {formatMoney(product.profit, settings.currency)}
+                            </dd>
+                          </div>
+                          <div className="col-span-2 rounded-md bg-muted/40 p-2">
+                            <dt className="text-muted-foreground">Margin</dt>
+                            <dd className="mt-0.5 font-semibold">
+                              {product.revenue > 0
+                                ? `${Math.round((product.profit / product.revenue) * 100)}%`
+                                : '0%'}
+                            </dd>
+                          </div>
+                        </dl>
+                      </article>
+                    ))
+                  )}
+                </div>
               </div>
 
               <div className="min-w-0 space-y-4 sm:space-y-5">
@@ -666,15 +732,11 @@ export default function DashboardPage() {
                   <div className="mt-4 grid min-w-0 grid-cols-3 gap-2">
                     <div className="rounded-md bg-warning/10 p-3 text-warning">
                       <p className="text-[10px] font-bold uppercase">Alerts</p>
-                      <p className="mt-1 text-2xl font-bold font-tabular">
-                        {data.stockAlertCount}
-                      </p>
+                      <p className="mt-1 text-2xl font-bold font-tabular">{data.stockAlertCount}</p>
                     </div>
                     <div className="rounded-md bg-danger/10 p-3 text-danger">
                       <p className="text-[10px] font-bold uppercase">Expired</p>
-                      <p className="mt-1 text-2xl font-bold font-tabular">
-                        {data.expiredCount}
-                      </p>
+                      <p className="mt-1 text-2xl font-bold font-tabular">{data.expiredCount}</p>
                     </div>
                     <div className="rounded-md bg-warning/10 p-3 text-warning">
                       <p className="text-[10px] font-bold uppercase">About to expire</p>
@@ -761,7 +823,6 @@ export default function DashboardPage() {
                 </div>
               </div>
             </section>
-
           </div>
         )}
       </PermissionGate>

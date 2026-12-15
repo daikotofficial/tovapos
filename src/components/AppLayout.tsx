@@ -57,7 +57,7 @@ export default function AppLayout({ children, title, subtitle }: AppLayoutProps)
 
   return (
     <div
-      className="pos-app-shell flex h-screen w-full max-w-full overflow-hidden bg-background text-foreground selection:bg-primary/15"
+      className="pos-app-shell flex h-screen h-[100dvh] w-full max-w-full overflow-hidden bg-background text-foreground selection:bg-primary/15"
       style={
         {
           '--primary': brandColor,

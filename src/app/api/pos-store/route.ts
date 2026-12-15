@@ -1061,6 +1061,11 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
   if (report === 'stock-ledger') {
     appendDateRange(params, "(data->>'createdAt')::timestamptz", values, where);
     where.push("store_name = 'stockMovements'");
+    const branch = auth.user.branch?.trim() || 'Main Store';
+    values.push(branch);
+    where.push(
+      `(($${values.length} = 'Main Store' AND (NOT data ? 'branch' OR data->>'branch' = 'Main Store')) OR ($${values.length} <> 'Main Store' AND data->>'branch' = $${values.length}))`
+    );
     if (productId) {
       values.push(productId);
       where.push(`data->>'inventoryItemId' = $${values.length}`);
@@ -1077,6 +1082,220 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
       values
     );
     return NextResponse.json({ rows: result.rows.map((row) => row.data), limit, offset });
+  }
+
+  if (report === 'sales-stock-balance') {
+    const branch = auth.user.branch?.trim() || 'Main Store';
+    values.push(branch);
+    const branchParam = `$${values.length}`;
+    values.push(process.env.POS_TIMEZONE ?? 'Africa/Lagos');
+    const timezoneParam = `$${values.length}`;
+    const reportWhere = [
+      'sales.tenant_id = $1',
+      "sales.status = 'completed'",
+      `coalesce(nullif(sales.data->>'branch', ''), 'Main Store') = ${branchParam}`,
+    ];
+    appendDateRange(params, 'sales.timestamp', values, reportWhere);
+    values.push(limit, offset);
+    const result = await getPosPool().query(
+      `
+      ${SALES_SOURCE_CTE}, relevant_products AS (
+        SELECT DISTINCT item->>'inventoryItemId' AS product_id
+        FROM sale_rows sales
+        CROSS JOIN LATERAL jsonb_array_elements(coalesce(sales.data->'items', '[]'::jsonb)) AS item
+        WHERE ${reportWhere.join(' AND ')}
+      ), movement_rows AS (
+        SELECT
+          records.record_id,
+          records.data->>'inventoryItemId' AS product_id,
+          coalesce(nullif(records.data->>'branch', ''), 'Main Store') AS branch,
+          (records.data->>'createdAt')::timestamptz AS movement_at,
+          nullif(records.data->>'quantityBefore', '')::float8 AS quantity_before,
+          nullif(records.data->>'quantityDelta', '')::float8 AS quantity_delta,
+          nullif(records.data->>'quantityAfter', '')::float8 AS quantity_after,
+          count(*) OVER (
+            PARTITION BY records.data->>'inventoryItemId',
+              coalesce(nullif(records.data->>'branch', ''), 'Main Store'),
+              records.data->>'createdAt'
+          ) AS same_time_count,
+          lag(nullif(records.data->>'quantityAfter', '')::float8) OVER (
+            PARTITION BY records.data->>'inventoryItemId',
+              coalesce(nullif(records.data->>'branch', ''), 'Main Store')
+            ORDER BY (records.data->>'createdAt')::timestamptz, records.record_id
+          ) AS previous_quantity_after
+        FROM pos_tenant_records records
+        WHERE records.tenant_id = $1
+          AND records.store_name = 'stockMovements'
+          AND records.data->>'inventoryItemId' IN (SELECT product_id FROM relevant_products)
+          AND (
+            (${branchParam} = 'Main Store' AND (NOT records.data ? 'branch' OR records.data->>'branch' = 'Main Store'))
+            OR (${branchParam} <> 'Main Store' AND records.data->>'branch' = ${branchParam})
+          )
+      ), movement_audit AS (
+        SELECT movement_rows.product_id, movement_rows.branch,
+          bool_or(
+            same_time_count > 1
+            OR quantity_before IS NULL
+            OR quantity_delta IS NULL
+            OR quantity_after IS NULL
+            OR (
+              previous_quantity_after IS NOT NULL
+              AND abs(previous_quantity_after - quantity_before) > 0.000001
+            )
+          ) OR abs(
+            (array_agg(quantity_after ORDER BY movement_at DESC, record_id DESC))[1]
+            - coalesce(
+                branch_inventory.current_qty,
+                CASE WHEN movement_rows.branch = 'Main Store' THEN inventory.current_qty ELSE 0 END
+              )
+          ) > 0.000001 AS has_chain_issue
+        FROM movement_rows
+        LEFT JOIN pos_tenant_inventory inventory
+          ON inventory.tenant_id = $1 AND inventory.id = movement_rows.product_id
+        LEFT JOIN pos_branch_inventory branch_inventory
+          ON branch_inventory.tenant_id = $1
+         AND branch_inventory.branch = movement_rows.branch
+         AND branch_inventory.inventory_item_id = movement_rows.product_id
+        GROUP BY movement_rows.product_id, movement_rows.branch,
+          branch_inventory.current_qty, inventory.current_qty
+      )
+      SELECT
+        sales.id AS "saleId",
+        coalesce(sales.data->>'transactionId', sales.id) AS "transactionId",
+        sales.timestamp,
+        coalesce(nullif(trim(sales.data->>'customerName'), ''), 'Walk-in Customer') AS "customerName",
+        coalesce(sales.data->>'cashier', '') AS cashier,
+        item->>'inventoryItemId' AS "inventoryItemId",
+        coalesce(item->>'name', '') AS "productName",
+        coalesce(item->>'sku', '') AS sku,
+        coalesce(inventory.data->>'unitOfMeasurement', 'unit') AS "stockUnit",
+        coalesce(nullif(item->>'quantity', '')::float8, 0) AS quantity,
+        coalesce(item->>'saleUnit', 'piece') AS "saleUnit",
+        coalesce(nullif(item->>'unitsPerSale', '')::float8, 1) AS "unitsPerSale",
+        CASE
+          WHEN movement.record_id IS NULL THEN NULL
+          ELSE abs(coalesce(nullif(movement.data->>'quantityDelta', '')::float8, 0))
+        END AS "stockUnitsSold",
+        CASE
+          WHEN movement.record_id IS NULL THEN 'missing'
+          WHEN coalesce(movement_audit.has_chain_issue, false) THEN 'inconsistent'
+          WHEN nullif(movement.data->>'quantityBefore', '') IS NULL
+            OR nullif(movement.data->>'quantityAfter', '') IS NULL
+            OR nullif(movement.data->>'quantityDelta', '') IS NULL
+            OR abs(coalesce(nullif(movement.data->>'quantityDelta', '')::float8, 0)
+            + coalesce(nullif(item->>'quantity', '')::float8, 0)
+              * coalesce(nullif(item->>'unitsPerSale', '')::float8, 1)) > 0.000001
+            OR abs(coalesce(nullif(movement.data->>'quantityBefore', '')::float8, 0)
+              + coalesce(nullif(movement.data->>'quantityDelta', '')::float8, 0)
+              - coalesce(nullif(movement.data->>'quantityAfter', '')::float8, 0)) > 0.000001
+            THEN 'inconsistent'
+          ELSE 'recorded'
+        END AS "stockHistoryStatus",
+        nullif(movement.data->>'quantityBefore', '')::float8 AS "openingStockBeforeSale",
+        nullif(movement.data->>'quantityAfter', '')::float8 AS "closingStockAfterSale",
+        CASE WHEN coalesce(movement_audit.has_chain_issue, false)
+          THEN NULL ELSE daily_balance.opening_stock END AS "openingStockForDay",
+        CASE WHEN coalesce(movement_audit.has_chain_issue, false)
+          THEN NULL ELSE daily_balance.closing_stock END AS "closingStockForDay"
+      FROM sale_rows sales
+      CROSS JOIN LATERAL jsonb_array_elements(coalesce(sales.data->'items', '[]'::jsonb)) AS item
+      LEFT JOIN pos_tenant_inventory inventory
+        ON inventory.tenant_id = sales.tenant_id
+       AND inventory.id = item->>'inventoryItemId'
+      CROSS JOIN LATERAL (
+        SELECT
+          (date_trunc('day', sales.timestamp AT TIME ZONE ${timezoneParam}) AT TIME ZONE ${timezoneParam}) AS start_at,
+          ((date_trunc('day', sales.timestamp AT TIME ZONE ${timezoneParam}) + interval '1 day') AT TIME ZONE ${timezoneParam}) AS end_at
+      ) business_day
+      LEFT JOIN LATERAL (
+        SELECT records.record_id, records.data
+        FROM pos_tenant_records records
+        WHERE records.tenant_id = sales.tenant_id
+          AND records.store_name = 'stockMovements'
+          AND records.data->>'type' = 'sale'
+          AND records.data->>'referenceId' = sales.id
+          AND records.data->>'inventoryItemId' = item->>'inventoryItemId'
+          AND (
+            (${branchParam} = 'Main Store' AND (NOT records.data ? 'branch' OR records.data->>'branch' = 'Main Store'))
+            OR (${branchParam} <> 'Main Store' AND records.data->>'branch' = ${branchParam})
+          )
+        ORDER BY (records.data->>'createdAt')::timestamptz, records.record_id
+        LIMIT 1
+      ) movement ON TRUE
+      LEFT JOIN movement_audit
+        ON movement_audit.product_id = item->>'inventoryItemId'
+       AND movement_audit.branch = ${branchParam}
+      LEFT JOIN LATERAL (
+        SELECT
+          coalesce(
+            (
+              SELECT nullif(records.data->>'quantityAfter', '')::float8
+              FROM pos_tenant_records records
+              WHERE records.tenant_id = sales.tenant_id
+                AND records.store_name = 'stockMovements'
+                AND records.data->>'inventoryItemId' = item->>'inventoryItemId'
+                AND (records.data->>'createdAt')::timestamptz < business_day.start_at
+                AND (
+                  (${branchParam} = 'Main Store' AND (NOT records.data ? 'branch' OR records.data->>'branch' = 'Main Store'))
+                  OR (${branchParam} <> 'Main Store' AND records.data->>'branch' = ${branchParam})
+                )
+              ORDER BY (records.data->>'createdAt')::timestamptz DESC, records.record_id DESC
+              LIMIT 1
+            ),
+            (
+              SELECT nullif(records.data->>'quantityBefore', '')::float8
+              FROM pos_tenant_records records
+              WHERE records.tenant_id = sales.tenant_id
+                AND records.store_name = 'stockMovements'
+                AND records.data->>'inventoryItemId' = item->>'inventoryItemId'
+                AND (records.data->>'createdAt')::timestamptz >= business_day.start_at
+                AND (records.data->>'createdAt')::timestamptz < business_day.end_at
+                AND (
+                  (${branchParam} = 'Main Store' AND (NOT records.data ? 'branch' OR records.data->>'branch' = 'Main Store'))
+                  OR (${branchParam} <> 'Main Store' AND records.data->>'branch' = ${branchParam})
+                )
+              ORDER BY (records.data->>'createdAt')::timestamptz, records.record_id
+              LIMIT 1
+            )
+          ) AS opening_stock,
+          (
+            SELECT nullif(records.data->>'quantityAfter', '')::float8
+            FROM pos_tenant_records records
+            WHERE records.tenant_id = sales.tenant_id
+              AND records.store_name = 'stockMovements'
+              AND records.data->>'inventoryItemId' = item->>'inventoryItemId'
+              AND (records.data->>'createdAt')::timestamptz < business_day.end_at
+              AND (
+                (${branchParam} = 'Main Store' AND (NOT records.data ? 'branch' OR records.data->>'branch' = 'Main Store'))
+                OR (${branchParam} <> 'Main Store' AND records.data->>'branch' = ${branchParam})
+              )
+            ORDER BY (records.data->>'createdAt')::timestamptz DESC, records.record_id DESC
+            LIMIT 1
+          ) AS closing_stock
+      ) daily_balance ON TRUE
+      WHERE ${reportWhere.join(' AND ')}
+      ORDER BY sales.timestamp DESC, sales.id DESC, item->>'inventoryItemId' ASC
+      LIMIT $${values.length - 1} OFFSET $${values.length}
+      `,
+      values
+    );
+    return NextResponse.json({
+      rows: result.rows.map((row) => ({
+        ...row,
+        quantity: Number(row.quantity ?? 0),
+        unitsPerSale: Number(row.unitsPerSale ?? 1),
+        stockUnitsSold: row.stockUnitsSold === null ? null : Number(row.stockUnitsSold ?? 0),
+        stockHistoryStatus: row.stockHistoryStatus,
+        openingStockBeforeSale:
+          row.openingStockBeforeSale === null ? null : Number(row.openingStockBeforeSale),
+        closingStockAfterSale:
+          row.closingStockAfterSale === null ? null : Number(row.closingStockAfterSale),
+        openingStockForDay: row.openingStockForDay === null ? null : Number(row.openingStockForDay),
+        closingStockForDay: row.closingStockForDay === null ? null : Number(row.closingStockForDay),
+      })),
+      limit,
+      offset,
+    });
   }
 
   if (report === 'warehouse-ledger') {

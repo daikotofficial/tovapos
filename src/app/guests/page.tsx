@@ -184,7 +184,43 @@ export default function GuestsPage() {
               </button>
             )}
           </section>
-          <section className="overflow-x-auto rounded-xl border border-border bg-white shadow-card">
+          <section className="overflow-hidden rounded-xl border border-border bg-white shadow-card">
+            <div className="space-y-2 p-3 sm:hidden">
+              {guests.map((guest) => (
+                <article key={guest.id} className="rounded-lg border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-semibold">{guest.name}</h3>
+                      <p className="mt-1 break-all text-xs text-muted-foreground">{guest.phone}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => editGuest(guest)}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md bg-primary/10 px-3 text-xs font-semibold text-primary"
+                    >
+                      <Pencil size={13} /> Edit
+                    </button>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-1 gap-2 text-xs">
+                    <div className="rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Email</dt>
+                      <dd className="mt-0.5 break-all font-medium">{guest.email || '—'}</dd>
+                    </div>
+                    <div className="rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Identity number</dt>
+                      <dd className="mt-0.5 break-words font-medium">{guest.identityNumber || '—'}</dd>
+                    </div>
+                    <div className="rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Address</dt>
+                      <dd className="mt-0.5 break-words font-medium">
+                        {[guest.address, guest.city].filter(Boolean).join(', ') || '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
                 <tr>
@@ -219,6 +255,7 @@ export default function GuestsPage() {
                 ))}
               </tbody>
             </table>
+            </div>
             {guests.length === 0 && (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 No hospitality guests saved yet.

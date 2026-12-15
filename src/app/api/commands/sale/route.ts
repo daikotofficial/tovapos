@@ -87,9 +87,16 @@ function parseItems(value: unknown): SaleCommandItem[] {
     const discount = Number(item.discount ?? 0);
     const unitPrice = Number(item.unitPrice);
     const saleUnit =
-      item.saleUnit === 'carton' ? 'carton' : item.saleUnit === 'pack' ? 'pack' : 'piece';
+      item.saleUnit === 'carton'
+        ? 'carton'
+        : item.saleUnit === 'pack'
+          ? 'pack'
+          : item.saleUnit === 'piece'
+            ? 'piece'
+            : null;
     if (
       !inventoryItemId ||
+      !saleUnit ||
       !Number.isFinite(quantity) ||
       quantity <= 0 ||
       !Number.isInteger(quantity) ||
@@ -108,10 +115,14 @@ function parseItems(value: unknown): SaleCommandItem[] {
     }
     const existing = aggregated.get(inventoryItemId);
     if (existing) {
-      if (existing.saleUnit !== saleUnit || existing.unitPrice !== unitPrice) {
+      if (
+        existing.saleUnit !== saleUnit ||
+        existing.unitPrice !== unitPrice ||
+        existing.discount !== discount
+      ) {
         throw new HttpError(
           400,
-          'A product cannot be sold with mixed units in one sale',
+          'A product cannot use mixed units, prices, or discounts in one sale',
           'VALIDATION_ERROR'
         );
       }

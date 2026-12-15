@@ -540,7 +540,77 @@ export default function UsersPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+            <div className="space-y-2 p-3 lg:hidden">
+              {visibleUsers.map((user) => (
+                <article key={user.id} className="rounded-xl border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                        {user.name
+                          .split(/\s+/)
+                          .map((part) => part[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase() || '?'}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="break-words text-sm font-semibold">{user.name}</h3>
+                        <p className="mt-0.5 break-all text-xs text-muted-foreground">
+                          {user.email || user.phone || 'No contact added'}
+                        </p>
+                        {user.email && user.phone && (
+                          <p className="mt-0.5 text-xs text-muted-foreground">{user.phone}</p>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold capitalize ${user.status === 'active' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}
+                    >
+                      {user.status}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded-md bg-muted px-2 py-1 text-xs font-semibold capitalize">
+                      {roleLabels[user.role] ?? user.role}
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(user)}
+                        className="min-h-9 rounded-lg border border-border px-3 text-xs font-bold text-primary"
+                      >
+                        Edit
+                      </button>
+                      {canDeleteUsers && user.id !== currentUser?.id && (
+                        <button
+                          type="button"
+                          onClick={() => removeUser(user)}
+                          className="min-h-9 rounded-lg border border-danger/20 px-3 text-xs font-bold text-danger"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {user.permissions.slice(0, 3).map((permission) => (
+                      <span
+                        key={permission}
+                        className="rounded-md border border-border bg-background px-2 py-1 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {permissionLabels[permission]}
+                      </span>
+                    ))}
+                    {user.permissions.length > 3 && (
+                      <span className="rounded-md bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">
+                        +{user.permissions.length - 3} more
+                      </span>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin lg:block">
               <table className="w-full min-w-[1060px] table-fixed">
                 <colgroup>
                   <col className="w-[21%]" />

@@ -11,6 +11,7 @@ import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import { Vendor } from '@/lib/pos/types';
 import { useRowsPerPage } from '@/lib/pos/useRowsPerPage';
 import ListPagination from '@/components/ui/ListPagination';
+import { formatMoney } from '@/lib/pos/money';
 
 function emptyVendor(): Vendor {
   return {
@@ -27,7 +28,7 @@ function emptyVendor(): Vendor {
 }
 
 export default function VendorsPage() {
-  const { vendors, upsertVendor, deleteVendor } = usePosStore();
+  const { vendors, settings, upsertVendor, deleteVendor } = usePosStore();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Vendor | null>(null);
   const [form, setForm] = useState<Vendor>(emptyVendor());
@@ -111,7 +112,66 @@ export default function VendorsPage() {
               />
             </div>
 
-            <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+            <div className="space-y-2 p-3 sm:hidden">
+              {visibleVendors.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                  No vendors found.
+                </p>
+              ) : (
+                visibleVendors.map((vendor) => (
+                  <article key={vendor.id} className="rounded-lg border border-border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-words text-sm font-semibold">{vendor.name}</h3>
+                        <p className="mt-1 break-words text-xs text-muted-foreground">
+                          {vendor.email || vendor.address || 'No email or address'}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-right text-xs font-bold tabular-nums">
+                        {formatMoney(vendor.outstandingBalance, settings.currency)}
+                        <span className="mt-0.5 block font-normal text-muted-foreground">
+                          Outstanding
+                        </span>
+                      </p>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Contact</dt>
+                        <dd className="mt-0.5 break-words font-medium">{vendor.contactName || '—'}</dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Phone</dt>
+                        <dd className="mt-0.5 break-all font-medium">{vendor.phone || '—'}</dd>
+                      </div>
+                      <div className="col-span-2 rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Payment terms</dt>
+                        <dd className="mt-0.5 break-words font-medium">{vendor.paymentTerms || '—'}</dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex gap-2 border-t border-border pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm(vendor);
+                          setEditing(vendor);
+                        }}
+                        className="min-h-9 flex-1 rounded-md border border-border text-xs font-semibold text-primary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void remove(vendor)}
+                        className="min-h-9 flex-1 rounded-md border border-danger/20 text-xs font-semibold text-danger"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+            <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
               <table className="w-full min-w-[840px]">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                   <tr>

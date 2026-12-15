@@ -108,8 +108,131 @@ export default function InventoryTable({
 
   return (
     <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2.5 lg:hidden">
+        <label className="inline-flex min-h-10 items-center gap-2 text-xs font-semibold text-foreground">
+          <input
+            type="checkbox"
+            checked={items.length > 0 && items.every((item) => selectedIds.has(item.id))}
+            onChange={onToggleSelectAll}
+            aria-label="Select all products on this page"
+            className="h-5 w-5 rounded border-border accent-primary"
+          />
+          Select page
+        </label>
+        <span className="text-xs text-muted-foreground">{selectedIds.size} selected</span>
+      </div>
+      <div className="space-y-3 p-3 lg:hidden">
+        {items.length === 0 ? (
+          <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+            No products found. Add a product or adjust the current filters.
+          </div>
+        ) : (
+          items.map((item) => (
+            <article key={item.id} className="rounded-lg border border-border p-3">
+              <div className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(item.id)}
+                  onChange={() => onToggleSelect(item.id)}
+                  aria-label={`Select ${item.name}`}
+                  className="mt-1 h-5 w-5 shrink-0 rounded border-border accent-primary"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="break-words text-sm font-semibold text-foreground">
+                      {item.name}
+                    </h3>
+                    {item.isControlled && (
+                      <ShieldAlert
+                        size={13}
+                        className="text-danger"
+                        aria-label="Controlled substance"
+                      />
+                    )}
+                    {item.requiresApproval && !item.isControlled ? (
+                      <Badge variant="approval" />
+                    ) : (
+                      !item.isControlled && <Badge variant="standard" />
+                    )}
+                    <Badge variant={stockStatusVariant(item.stockStatus)} />
+                  </div>
+                  {item.genericName && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{item.genericName}</p>
+                  )}
+                  {item.variantName && (
+                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                      {item.variantName}
+                    </p>
+                  )}
+                  <p className="mt-1 break-all text-[11px] text-muted-foreground">
+                    {item.sku} · {item.category}
+                  </p>
+                  {item.barcode && (
+                    <p className="mt-0.5 break-all font-mono text-[10px] text-muted-foreground">
+                      Barcode: {item.barcode}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Stock</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
+                    {item.currentQty} {item.unitOfMeasurement || 'units'}{' '}
+                    <span className="font-normal text-muted-foreground">
+                      · reorder at {item.reorderLevel}
+                    </span>
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Unit cost</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
+                    {formatMoney(item.unitCost)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Selling price</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
+                    {formatMoney(item.sellingPrice)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Expiry</dt>
+                  <dd className={`mt-0.5 ${expiryClass(item.expiryDate, expiryAlertDays)}`}>
+                    {item.expiryDate || '—'}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Batch / lot</dt>
+                  <dd className="mt-0.5 truncate font-medium">{item.batchLot || '—'}</dd>
+                </div>
+                <div className="col-span-2 rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Location</dt>
+                  <dd className="mt-0.5 break-words font-medium">{item.location || '—'}</dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex gap-2 border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => onViewBatch(item)}
+                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md border border-border text-sm font-medium text-foreground"
+                >
+                  <Eye size={15} /> View details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEdit(item)}
+                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md bg-primary/10 text-sm font-semibold text-primary"
+                >
+                  <Edit2 size={15} /> Edit
+                </button>
+              </div>
+            </article>
+          ))
+        )}
+      </div>
       {/* Table */}
-      <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+      <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin lg:block">
         <table className="inventory-data-table w-full min-w-[1280px]">
           <thead>
             <tr className="bg-muted/40 border-b border-border">

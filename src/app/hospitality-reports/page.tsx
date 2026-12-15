@@ -182,7 +182,44 @@ export default function HospitalityReportsPage() {
                 </p>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="space-y-2 p-3 sm:hidden">
+              {data.rows.map((r) => {
+                const pay = reservationPaymentStatus(r);
+                return (
+                  <article key={r.id} className="rounded-lg border border-border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-all text-sm font-semibold">{r.reservationCode}</h3>
+                        <p className="mt-1 break-words text-xs text-muted-foreground">
+                          {r.guestName} · {r.guestPhone}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold capitalize">
+                        {r.status.replace('-', ' ')}
+                      </span>
+                    </div>
+                    <p className="mt-3 break-words text-sm font-medium">{r.serviceName}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {displayDate(r.checkInAt)} – {displayDate(r.checkOutAt)}
+                    </p>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Payment</dt>
+                        <dd className="mt-0.5 font-medium capitalize">{pay.replace('-', ' ')}</dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Paid / total</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">
+                          {formatMoney(Number(r.amountPaid), settings.currency)} /{' '}
+                          {formatMoney(Number(r.total), settings.currency)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </article>
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[1050px] text-sm">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                   <tr>

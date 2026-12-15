@@ -251,7 +251,52 @@ export default function ExpensesPage() {
                 />
               </div>
 
-              <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+              <div className="space-y-2 p-3 sm:hidden">
+                {filtered.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                    No expenses recorded yet.
+                  </p>
+                ) : (
+                  visibleExpenses.map((expense) => (
+                    <article key={expense.id} className="rounded-lg border border-border p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="break-words text-sm font-semibold">{expense.title}</h3>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {expense.expenseId} · {expense.incurredAt}
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-right text-sm font-bold tabular-nums text-danger">
+                          {formatMoney(expense.amount, settings.currency)}
+                        </p>
+                      </div>
+                      <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-md bg-muted/40 p-2">
+                          <dt className="text-muted-foreground">Category</dt>
+                          <dd className="mt-0.5 font-medium">{expense.category}</dd>
+                        </div>
+                        <div className="rounded-md bg-muted/40 p-2">
+                          <dt className="text-muted-foreground">Payment</dt>
+                          <dd className="mt-0.5 font-medium capitalize">
+                            {expense.paymentMethod.replace('-', ' ')}
+                          </dd>
+                        </div>
+                        <div className="rounded-md bg-muted/40 p-2">
+                          <dt className="text-muted-foreground">Vendor</dt>
+                          <dd className="mt-0.5 break-words font-medium">
+                            {expense.vendorName || '—'}
+                          </dd>
+                        </div>
+                        <div className="rounded-md bg-muted/40 p-2">
+                          <dt className="text-muted-foreground">Recorded by</dt>
+                          <dd className="mt-0.5 break-words font-medium">{expense.recordedBy}</dd>
+                        </div>
+                      </dl>
+                    </article>
+                  ))
+                )}
+              </div>
+              <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
                 <table className="w-full min-w-[860px]">
                   <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                     <tr>

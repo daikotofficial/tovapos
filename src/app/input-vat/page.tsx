@@ -243,7 +243,54 @@ export default function InputVatPage() {
               <DatePicker value={from} onChange={setFrom} placeholder="From date" />
               <DatePicker value={to} onChange={setTo} placeholder="To date" />
             </div>
-            <div className="overflow-x-auto">
+            <div className="space-y-2 sm:hidden">
+              {visible.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                  No input VAT records found.
+                </p>
+              ) : (
+                visible.map((r) => (
+                  <article key={r.id} className="rounded-lg border border-border bg-card p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-all font-mono text-xs font-semibold">{r.recordNumber}</h3>
+                        <p className="mt-1 text-xs text-muted-foreground">{r.date}</p>
+                      </div>
+                      <p className="shrink-0 text-right text-sm font-bold tabular-nums text-primary">
+                        {formatMoney(r.inputVatAmount, settings.currency)}
+                        <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+                          Input VAT
+                        </span>
+                      </p>
+                    </div>
+                    <p className="mt-3 break-words text-sm font-semibold">{r.vendorName}</p>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Vendor TIN</dt>
+                        <dd className="mt-0.5 break-all font-medium">{r.vendorTin || '—'}</dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Invoice</dt>
+                        <dd className="mt-0.5 break-all font-medium">{r.invoiceNumber || '—'}</dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Goods amount</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums">
+                          {formatMoney(r.goodsAmount, settings.currency)}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Total invoice</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums">
+                          {formatMoney(r.totalInvoiceAmount ?? 0, settings.currency)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </article>
+                ))
+              )}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[900px]">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                   <tr>

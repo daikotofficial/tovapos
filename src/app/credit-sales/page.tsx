@@ -154,7 +154,41 @@ export default function CreditSalesPage() {
               />
             </section>
             <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_360px]">
-              <div className="overflow-x-auto rounded-xl border border-border bg-white shadow-card">
+              <div className="overflow-hidden rounded-xl border border-border bg-white shadow-card">
+                <div className="space-y-2 p-3 sm:hidden">
+                  {unpaidBookings.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                      No unpaid bookings.
+                    </p>
+                  ) : (
+                    unpaidBookings.map((booking) => (
+                      <article key={booking.id} className="rounded-lg border border-border p-3">
+                        <h3 className="break-all font-mono text-xs font-semibold">
+                          {booking.reservationCode}
+                        </h3>
+                        <p className="mt-2 break-words text-sm font-semibold">{booking.guestName}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{booking.guestPhone}</p>
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="break-words text-xs">{booking.serviceName}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">Outstanding</p>
+                            <p className="font-semibold tabular-nums text-warning">
+                              {formatMoney(booking.total - booking.amountPaid, settings.currency)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBookingId(booking.id)}
+                            className="min-h-10 shrink-0 rounded-md bg-primary/10 px-3 text-xs font-semibold text-primary"
+                          >
+                            Record payment
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+                <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
                     <tr>
@@ -190,8 +224,9 @@ export default function CreditSalesPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
                 {unpaidBookings.length === 0 && (
-                  <p className="p-8 text-center text-sm text-muted-foreground">
+                  <p className="hidden p-8 text-center text-sm text-muted-foreground sm:block">
                     No unpaid bookings.
                   </p>
                 )}
@@ -350,7 +385,63 @@ export default function CreditSalesPage() {
                   </select>
                 </div>
               </div>
-              <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+              <div className="space-y-2 p-3 sm:hidden">
+                {filteredSales.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                    No credit sales match this view.
+                  </p>
+                ) : (
+                  visibleSales.map((sale) => {
+                    const active = selectedSale?.id === sale.id;
+                    return (
+                      <button
+                        key={sale.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(sale.id);
+                          setAmount('');
+                          setNotes('');
+                        }}
+                        className={`w-full rounded-lg border p-3 text-left transition-colors ${active ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/30'}`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="break-all text-sm font-semibold">{sale.transactionId}</h3>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {new Date(sale.timestamp).toLocaleString()}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold capitalize">
+                            {getPaymentStatus(sale)}
+                          </span>
+                        </div>
+                        <p className="mt-3 break-words text-sm">{sale.customerName ?? 'Walk-in Customer'}</p>
+                        <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                          <div className="rounded-md bg-muted/40 p-2">
+                            <dt className="text-muted-foreground">Total</dt>
+                            <dd className="mt-0.5 font-medium tabular-nums">
+                              {formatMoney(sale.grandTotal, settings.currency)}
+                            </dd>
+                          </div>
+                          <div className="rounded-md bg-muted/40 p-2">
+                            <dt className="text-muted-foreground">Paid</dt>
+                            <dd className="mt-0.5 font-medium tabular-nums">
+                              {formatMoney(getPaid(sale), settings.currency)}
+                            </dd>
+                          </div>
+                          <div className="rounded-md bg-warning/10 p-2">
+                            <dt className="text-warning">Balance</dt>
+                            <dd className="mt-0.5 font-semibold tabular-nums text-warning">
+                              {formatMoney(getOutstanding(sale), settings.currency)}
+                            </dd>
+                          </div>
+                        </dl>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
                 <table className="w-full min-w-[900px]">
                   <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                     <tr>

@@ -6,6 +6,11 @@ export default function AppToaster() {
   return (
     <Toaster
       position="bottom-right"
+      mobileOffset={{
+        bottom: 'calc(5.25rem + env(safe-area-inset-bottom))',
+        left: 12,
+        right: 12,
+      }}
       richColors
       closeButton
       toastOptions={{

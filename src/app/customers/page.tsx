@@ -156,7 +156,66 @@ export default function CustomersPage() {
               />
             </div>
 
-            <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+            <div className="space-y-3 p-3 lg:hidden">
+              {visibleCustomers.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                  No customers match this search.
+                </p>
+              ) : (
+                visibleCustomers.map((customer) => (
+                  <article key={customer.id} className="rounded-lg border border-border p-3">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-semibold">{customer.name}</h3>
+                      <p className="mt-0.5 break-all text-xs text-muted-foreground">
+                        {customer.phone || 'No phone'}
+                        {customer.email ? ` · ${customer.email}` : ''}
+                      </p>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Loyalty credit</dt>
+                        <dd className="mt-0.5 font-semibold">
+                          {formatMoney(customer.loyaltyPoints, settings.currency)}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Credit limit</dt>
+                        <dd className="mt-0.5 font-semibold">
+                          {formatMoney(customer.creditLimit, settings.currency)}
+                        </dd>
+                      </div>
+                      <div className="col-span-2 rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Total spend</dt>
+                        <dd className="mt-0.5 font-semibold">
+                          {formatMoney(customer.totalSpend, settings.currency)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex gap-2 border-t border-border pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm(customer);
+                          setEditing(customer);
+                        }}
+                        className="min-h-10 flex-1 rounded-md bg-primary/10 text-sm font-semibold text-primary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void remove(customer)}
+                        className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md border border-danger/20 text-sm font-semibold text-danger"
+                      >
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+
+            <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin lg:block">
               <table className="w-full min-w-[780px]">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                   <tr>
@@ -182,10 +241,10 @@ export default function CustomersPage() {
                         {formatMoney(customer.loyaltyPoints, settings.currency)}
                       </td>
                       <td className="px-4 py-3 font-tabular">
-                        NGN {customer.creditLimit.toLocaleString()}
+                        {formatMoney(customer.creditLimit, settings.currency)}
                       </td>
                       <td className="px-4 py-3 font-tabular">
-                        NGN {customer.totalSpend.toLocaleString()}
+                        {formatMoney(customer.totalSpend, settings.currency)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button

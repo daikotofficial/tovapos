@@ -88,6 +88,29 @@ type ProductSalesHistoryRow = {
   grossProfit: number;
 };
 
+type SalesStockBalanceRow = {
+  saleId: string;
+  transactionId: string;
+  timestamp: string;
+  customerName: string;
+  cashier: string;
+  inventoryItemId: string;
+  productName: string;
+  sku: string;
+  stockUnit: string;
+  quantity: number;
+  saleUnit: string;
+  unitsPerSale: number;
+  stockUnitsSold: number | null;
+  stockHistoryStatus: 'recorded' | 'missing' | 'inconsistent';
+  openingStockBeforeSale: number | null;
+  closingStockAfterSale: number | null;
+  openingStockForDay: number | null;
+  closingStockForDay: number | null;
+};
+
+const EMPTY_SALES_STOCK_BALANCE_ROWS: SalesStockBalanceRow[] = [];
+
 interface SalesShiftReportRow {
   id: string;
   businessDate: string;
@@ -198,6 +221,12 @@ const reports: { id: ReportView; label: string; description: string; icon: React
     label: 'Stock Ledger',
     description: 'Auditable item movements from sales and adjustments',
     icon: History,
+  },
+  {
+    id: 'sales-stock-balance',
+    label: 'Items Sold & Stock Balance',
+    description: 'Items sold by customer with stock balances before and after each sale',
+    icon: Package,
   },
   {
     id: 'warehouse-ledger',
@@ -738,8 +767,12 @@ function ReportsContent() {
   const [selectedProduct, setSelectedProduct] = useState<InventoryItem | null>(null);
   const [productLookupLoading, setProductLookupLoading] = useState(false);
   const [productHistorySort, setProductHistorySort] = useState<'newest' | 'oldest'>('newest');
+  const [stockReportProductFilter, setStockReportProductFilter] = useState('');
+  const [stockReportCustomerFilter, setStockReportCustomerFilter] = useState('');
 
   useEffect(() => {
+    // Clear tenant-owned report caches and filters as soon as the business changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSalesMetrics(null);
     setInventoryMetrics(null);
     setServerReportRows({});
@@ -764,6 +797,8 @@ function ReportsContent() {
     setProductSearchResults([]);
     setSelectedProduct(null);
     setProductHistorySort('newest');
+    setStockReportProductFilter('');
+    setStockReportCustomerFilter('');
   }, [tenant?.id]);
 
   useEffect(() => {
@@ -897,6 +932,7 @@ function ReportsContent() {
           'audit',
           'input-vat',
           'stock-ledger',
+          'sales-stock-balance',
           'warehouse-ledger',
           'customers',
           'inventory',
@@ -987,9 +1023,6 @@ function ReportsContent() {
 
   useEffect(() => {
     if (activeView !== 'sales-by-cashier' || cashierId === 'all') {
-      setServerReportRows((current) => ({ ...current, 'sales-by-cashier-detail': [] }));
-      setCashierDetailError(null);
-      setCashierDiagnostics(null);
       return;
     }
     let cancelled = false;
@@ -1110,6 +1143,9 @@ function ReportsContent() {
   const serverVoidedRows = (serverReportRows.voided ?? []) as SaleTransaction[];
   const serverInputVatRows = (serverReportRows['input-vat'] ?? []) as InputVatRecord[];
   const serverStockMovementRows = (serverReportRows['stock-ledger'] ?? []) as StockMovement[];
+  const serverSalesStockBalanceRows =
+    (serverReportRows['sales-stock-balance'] as SalesStockBalanceRow[] | undefined) ??
+    EMPTY_SALES_STOCK_BALANCE_ROWS;
   const serverWarehouseRows = (serverReportRows['warehouse-ledger'] ?? []) as Array<{
     createdAt: string;
     receivedDate?: string;
@@ -1334,6 +1370,25 @@ function ReportsContent() {
   const displayRefundRows = hasServerRows('refunds') ? serverRefundRows : [];
   const displayVoidedRows = hasServerRows('voided') ? serverVoidedRows : [];
   const displayStockMovementRows = hasServerRows('stock-ledger') ? serverStockMovementRows : [];
+  const filteredSalesStockBalanceRows = useMemo(() => {
+    const productQuery = stockReportProductFilter.trim().toLocaleLowerCase();
+    const customerQuery = stockReportCustomerFilter.trim().toLocaleLowerCase();
+    const rows = hasServerRows('sales-stock-balance') ? serverSalesStockBalanceRows : [];
+    return rows.filter((row) => {
+      const productMatches =
+        !productQuery ||
+        row.productName.toLocaleLowerCase().includes(productQuery) ||
+        row.sku.toLocaleLowerCase().includes(productQuery);
+      const customerMatches =
+        !customerQuery || row.customerName.toLocaleLowerCase().includes(customerQuery);
+      return productMatches && customerMatches;
+    });
+  }, [
+    hasServerRows,
+    serverSalesStockBalanceRows,
+    stockReportProductFilter,
+    stockReportCustomerFilter,
+  ]);
   const displayWarehouseRows = hasServerRows('warehouse-ledger') ? serverWarehouseRows : [];
   const displayCustomerRows = hasServerRows('customers') ? serverCustomerRows : [];
   const displayInventoryRows = hasServerRows('inventory')
@@ -1606,6 +1661,50 @@ function ReportsContent() {
           row.lineTotal.toFixed(2),
           row.saleTotal.toFixed(2),
           paymentMethodLabel(row.paymentMethod, row.paymentBreakdown, settings.currency),
+        ]),
+      };
+    }
+
+    if (activeView === 'sales-stock-balance') {
+      return {
+        filename: 'items-sold-stock-balance-report',
+        headers: [
+          'Date (WAT)',
+          'Receipt',
+          'Product',
+          'SKU',
+          'Customer',
+          'Quantity Sold',
+          'Stock Units Deducted',
+          'Sale Stock Record',
+          'Opening Stock for Day',
+          'Opening Stock Before Sale',
+          'Closing Stock After Sale',
+          'Closing Stock for Day',
+          'Cashier',
+        ],
+        rows: filteredSalesStockBalanceRows.map((row) => [
+          formatReportTimestamp(row.timestamp),
+          row.transactionId,
+          row.productName,
+          row.sku,
+          row.customerName || 'Walk-in Customer',
+          `${row.quantity} ${row.saleUnit}`,
+          row.stockUnitsSold === null ? 'Unavailable' : `${row.stockUnitsSold} ${row.stockUnit}`,
+          row.stockHistoryStatus,
+          row.openingStockForDay === null
+            ? 'Unavailable'
+            : `${row.openingStockForDay} ${row.stockUnit}`,
+          row.openingStockBeforeSale === null
+            ? 'Unavailable'
+            : `${row.openingStockBeforeSale} ${row.stockUnit}`,
+          row.closingStockAfterSale === null
+            ? 'Unavailable'
+            : `${row.closingStockAfterSale} ${row.stockUnit}`,
+          row.closingStockForDay === null
+            ? 'Unavailable'
+            : `${row.closingStockForDay} ${row.stockUnit}`,
+          row.cashier,
         ]),
       };
     }
@@ -2632,6 +2731,42 @@ function ReportsContent() {
               />
             )}
 
+            {activeView === 'sales-stock-balance' && (
+              <>
+                <section className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-white p-4 shadow-card sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Filter by product or SKU
+                    </span>
+                    <input
+                      value={stockReportProductFilter}
+                      onChange={(event) => setStockReportProductFilter(event.target.value)}
+                      placeholder="All products"
+                      className="h-10 w-full rounded-md border border-border bg-white px-3 text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Filter by customer
+                    </span>
+                    <input
+                      value={stockReportCustomerFilter}
+                      onChange={(event) => setStockReportCustomerFilter(event.target.value)}
+                      placeholder="All customers"
+                      className="h-10 w-full rounded-md border border-border bg-white px-3 text-sm"
+                    />
+                  </label>
+                </section>
+                <SalesStockBalanceReport
+                  rows={filteredSalesStockBalanceRows}
+                  loading={serverReportsLoading}
+                  filtered={Boolean(
+                    stockReportProductFilter.trim() || stockReportCustomerFilter.trim()
+                  )}
+                />
+              </>
+            )}
+
             {activeView === 'warehouse-ledger' && (
               <ReportTable
                 title="Warehouse movement report"
@@ -3354,8 +3489,8 @@ function ReportTable({
   const [rowsPerPage] = useRowsPerPage();
   const [page, setPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
-  useEffect(() => setPage(1), [rows.length, rowsPerPage]);
-  const visibleRows = rows.slice((page - 1) * rowsPerPage, page * rowsPerPage);
+  const currentPage = Math.min(page, totalPages);
+  const visibleRows = rows.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-white shadow-card">
@@ -3363,7 +3498,32 @@ function ReportTable({
         <p className="text-sm font-bold">{title}</p>
         <p className="text-xs text-muted-foreground">{subtitle}</p>
       </div>
-      <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+      <div className="space-y-2 p-3 sm:hidden">
+        {visibleRows.length === 0 ? (
+          <p className="px-2 py-8 text-center text-sm text-muted-foreground">{empty}</p>
+        ) : (
+          visibleRows.map((row, index) => (
+            <article key={`${row[0]}-${index}`} className="rounded-lg border border-border p-3">
+              {row.map((cell, cellIndex) => (
+                <div
+                  key={`${headers[cellIndex] ?? cellIndex}-${cellIndex}`}
+                  className={`flex items-start justify-between gap-3 py-1.5 text-xs ${cellIndex === 0 ? 'border-b border-border pb-2 text-sm font-semibold' : ''}`}
+                >
+                  <span className="shrink-0 text-muted-foreground">
+                    {headers[cellIndex] ?? `Field ${cellIndex + 1}`}
+                  </span>
+                  <span
+                    className={`min-w-0 break-words text-right ${cellIndex === 0 ? 'font-semibold text-foreground' : 'text-foreground'}`}
+                  >
+                    {cell || '—'}
+                  </span>
+                </div>
+              ))}
+            </article>
+          ))
+        )}
+      </div>
+      <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
         <table className="w-full min-w-[860px]">
           <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
             <tr>
@@ -3408,8 +3568,8 @@ function ReportTable({
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <RowsPerPageSelect />
           <span>
-            Showing {rows.length === 0 ? 0 : (page - 1) * rowsPerPage + 1}-
-            {Math.min(page * rowsPerPage, rows.length)} of {rows.length}
+            Showing {rows.length === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1}-
+            {Math.min(currentPage * rowsPerPage, rows.length)} of {rows.length}
           </span>
         </div>
         {serverPagination ? (
@@ -3438,24 +3598,243 @@ function ReportTable({
               <button
                 type="button"
                 onClick={() => setPage((current) => Math.max(1, current - 1))}
-                disabled={page === 1}
+                disabled={currentPage === 1}
                 className="rounded px-2 py-1 text-xs disabled:opacity-40"
               >
                 Previous
               </button>
               <span className="px-2 text-xs text-muted-foreground">
-                Page {page} of {totalPages}
+                Page {currentPage} of {totalPages}
               </span>
               <button
                 type="button"
                 onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                disabled={page === totalPages}
+                disabled={currentPage === totalPages}
                 className="rounded px-2 py-1 text-xs disabled:opacity-40"
               >
                 Next
               </button>
             </div>
           )
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SalesStockBalanceReport({
+  rows,
+  loading,
+  filtered,
+}: {
+  rows: SalesStockBalanceRow[];
+  loading: boolean;
+  filtered: boolean;
+}) {
+  const [rowsPerPage] = useRowsPerPage();
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+  const currentPage = Math.min(page, totalPages);
+  const visibleRows = rows.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const value = (stock: number | null, unit: string) =>
+    stock === null ? 'Unavailable' : `${stock} ${unit}`;
+  const emptyMessage = loading
+    ? 'Loading sales and stock movements…'
+    : filtered
+      ? 'No sales matched the product or customer filters.'
+      : 'No completed sales matched this date range.';
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-white shadow-card">
+      <div className="border-b border-border px-4 py-3">
+        <p className="text-sm font-bold">Items sold and stock balance</p>
+        <p className="text-xs text-muted-foreground">
+          Day opening and closing include all recorded stock movements, so yesterday&apos;s closing
+          carries into today&apos;s opening. Sale balances show stock immediately before and after
+          each sale. Stock quantities use the product base unit. Daily balances are withheld when
+          the movement history has gaps, missing values, ambiguous timestamps, or disagrees with
+          current stock.
+        </p>
+      </div>
+      <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
+        <table className="w-full min-w-[1120px]">
+          <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
+            <tr>
+              {[
+                'Date (WAT)',
+                'Receipt',
+                'Product',
+                'Customer',
+                'Qty Sold',
+                'Stock Units',
+                'Ledger Check',
+                'Day Opening',
+                'Before Sale',
+                'After Sale',
+                'Day Closing',
+                'Cashier',
+              ].map((header) => (
+                <th key={header} className="whitespace-nowrap px-4 py-3">
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {visibleRows.length === 0 ? (
+              <tr>
+                <td colSpan={12} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                  {emptyMessage}
+                </td>
+              </tr>
+            ) : (
+              visibleRows.map((row, index) => (
+                <tr
+                  key={`${row.saleId}-${row.inventoryItemId}-${index}`}
+                  className="hover:bg-muted/30"
+                >
+                  <td className="whitespace-nowrap px-4 py-3 text-sm">
+                    {formatReportTimestamp(row.timestamp)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">{row.transactionId}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <span className="font-medium">{row.productName}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">{row.sku}</span>
+                  </td>
+                  <td className="px-4 py-3 text-sm">{row.customerName || 'Walk-in Customer'}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm">
+                    {row.quantity} {row.saleUnit}
+                  </td>
+                  <td className="px-4 py-3 text-sm">{value(row.stockUnitsSold, row.stockUnit)}</td>
+                  <td className="px-4 py-3 text-sm">
+                    {row.stockHistoryStatus === 'recorded'
+                      ? 'Recorded'
+                      : row.stockHistoryStatus === 'missing'
+                        ? 'Unavailable'
+                        : 'Check required'}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {value(row.openingStockForDay, row.stockUnit)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {value(row.openingStockBeforeSale, row.stockUnit)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {value(row.closingStockAfterSale, row.stockUnit)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {value(row.closingStockForDay, row.stockUnit)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">{row.cashier || '—'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="space-y-3 p-3 sm:hidden">
+        {visibleRows.length === 0 ? (
+          <p className="px-2 py-8 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+        ) : (
+          visibleRows.map((row, index) => (
+            <article
+              key={`${row.saleId}-${row.inventoryItemId}-${index}`}
+              className="rounded-lg border border-border p-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold">{row.productName}</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {row.sku || 'No SKU'} · {row.transactionId}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-semibold">
+                  {row.quantity} {row.saleUnit}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {formatReportTimestamp(row.timestamp)} · {row.customerName || 'Walk-in Customer'}
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Day opening</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {value(row.openingStockForDay, row.stockUnit)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Day closing</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {value(row.closingStockForDay, row.stockUnit)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Before sale</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {value(row.openingStockBeforeSale, row.stockUnit)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">After sale</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {value(row.closingStockAfterSale, row.stockUnit)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Stock units deducted</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {value(row.stockUnitsSold, row.stockUnit)}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Sale stock record</dt>
+                  <dd className="mt-0.5 font-semibold">
+                    {row.stockHistoryStatus === 'recorded'
+                      ? 'Recorded'
+                      : row.stockHistoryStatus === 'missing'
+                        ? 'Unavailable'
+                        : 'Check required'}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-muted/40 p-2">
+                  <dt className="text-muted-foreground">Cashier</dt>
+                  <dd className="mt-0.5 truncate font-semibold">{row.cashier || '—'}</dd>
+                </div>
+              </dl>
+            </article>
+          ))
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-2">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <RowsPerPageSelect />
+          <span>
+            Showing {rows.length === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1}-
+            {Math.min(currentPage * rowsPerPage, rows.length)} of {rows.length}
+          </span>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={currentPage === 1}
+              className="rounded px-2 py-1 text-xs disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span className="px-2 text-xs text-muted-foreground">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={currentPage === totalPages}
+              className="rounded px-2 py-1 text-xs disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         )}
       </div>
     </section>

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import type { Pool, PoolClient } from 'pg';
 import type { InventoryCodeAlias, InventoryItem, StockBatch, StockMovement } from '@/lib/pos/types';
 import { computeStockStatus, computeWeightedAverageUnitCost } from '@/lib/pos/stock';
 import { getPosPool } from '@/lib/server/pos-db';
@@ -9,7 +10,6 @@ import {
   assertTenantActive,
   assertTenantPlanPermission,
   assertAnyPermission,
-  assertPermission,
   assertWritePermission,
   errorResponse,
   HttpError,
@@ -77,8 +77,12 @@ async function authorize(request: NextRequest, write = false) {
   return auth;
 }
 
-async function loadBatches(tenantId: string, productId: string): Promise<StockBatch[]> {
-  const result = await getPosPool().query(
+async function loadBatches(
+  tenantId: string,
+  productId: string,
+  executor: Pool | PoolClient = getPosPool()
+): Promise<StockBatch[]> {
+  const result = await executor.query(
     `SELECT data FROM pos_tenant_records WHERE tenant_id = $1 AND store_name = 'stockBatches' AND data->>'productId' = $2 ORDER BY data->>'receivedAt' ASC`,
     [tenantId, productId]
   );
@@ -272,7 +276,7 @@ export async function POST(request: NextRequest) {
       const beforeCost = Number(branchRow?.unit_cost ?? row.unit_cost);
       const beforeValue = beforeQty * beforeCost;
       const now = new Date().toISOString();
-      const batches = await loadBatches(auth.tenantId, productId);
+      const batches = await loadBatches(auth.tenantId, productId, client);
       let updated: InventoryItem;
       let batch: StockBatch;
       let quantityDelta: number;

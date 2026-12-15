@@ -257,7 +257,36 @@ export default function NotificationsPage() {
               <WifiOff size={16} className="text-primary" />
               <h2 className="text-sm font-semibold">Updates Waiting</h2>
             </div>
-            <div className="overflow-x-auto overscroll-x-contain scrollbar-thin">
+            <div className="space-y-2 p-3 sm:hidden">
+              {pendingSync.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                  All updates have been sent.
+                </p>
+              ) : (
+                visiblePendingSync.map((item) => (
+                  <article key={item.id} className="rounded-lg border border-border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="break-words text-sm font-semibold">{item.entity}</h3>
+                      <span className="shrink-0 rounded-full bg-warning/10 px-2 py-1 text-[10px] font-semibold capitalize text-warning">
+                        {item.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{item.action}</p>
+                    <dl className="mt-3 grid grid-cols-1 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Created</dt>
+                        <dd className="mt-0.5 font-medium">{item.createdAt}</dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Reference</dt>
+                        <dd className="mt-0.5 break-all font-mono text-[10px]">{item.idempotencyKey}</dd>
+                      </div>
+                    </dl>
+                  </article>
+                ))
+              )}
+            </div>
+            <div className="hidden overflow-x-auto overscroll-x-contain scrollbar-thin sm:block">
               <table className="w-full min-w-[760px]">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase text-muted-foreground">
                   <tr>

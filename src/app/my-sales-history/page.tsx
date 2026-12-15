@@ -351,7 +351,68 @@ export default function MySalesHistoryPage() {
                 No sales found for this period.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="space-y-2 p-3 sm:hidden">
+                {visibleSales.map((sale) => (
+                  <article key={sale.id} className="rounded-lg border border-border bg-card p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-all font-mono text-xs font-semibold">
+                          {sale.transactionId}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {dateText(sale.timestamp)} · {timeText(sale.timestamp)}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold uppercase ${sale.status === 'completed' ? 'bg-success/10 text-success' : sale.status === 'refunded' ? 'bg-warning/10 text-warning' : 'bg-danger/10 text-danger'}`}
+                      >
+                        {sale.status}
+                      </span>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Items</dt>
+                        <dd className="mt-0.5 font-semibold">
+                          {sale.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Payment</dt>
+                        <dd className="mt-0.5 font-medium capitalize">
+                          {sale.paymentMethod.replace('-', ' ')}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Billed total</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">
+                          {formatMoney(sale.grandTotal, settings.currency)}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Amount paid</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">
+                          {formatMoney(
+                            Number(
+                              sale.amountPaid ??
+                                (sale.paymentMethod === 'credit' ? 0 : sale.grandTotal)
+                            ),
+                            settings.currency
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSale(sale)}
+                      className="ui-button ui-button-primary mt-3 min-h-10 w-full px-3 py-2 text-xs"
+                    >
+                      <Printer size={13} /> Print receipt
+                    </button>
+                  </article>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full min-w-[860px] text-left text-sm">
                   <thead className="border-b border-border bg-muted/20 text-[10px] uppercase tracking-wider text-muted-foreground">
                     <tr>
@@ -419,6 +480,7 @@ export default function MySalesHistoryPage() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
         </div>

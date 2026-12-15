@@ -250,7 +250,47 @@ export default function BulkInventoryUploadPage() {
                   {busy ? `Importing ${progress}%` : `Import ${validRows.length} valid row(s)`}
                 </button>
               </div>
-              <div className="max-h-[32rem] overflow-auto">
+              <div className="max-h-[32rem] space-y-2 overflow-y-auto p-3 sm:hidden">
+                {rows.map((entry) => (
+                  <article key={entry.row.rowNumber} className="rounded-lg border border-border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h4 className="break-words text-sm font-semibold">
+                          {entry.row.name || 'Unnamed product'}
+                        </h4>
+                        <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                          Row {entry.row.rowNumber} · {entry.row.sku || 'No SKU'}
+                        </p>
+                      </div>
+                      {entry.error ? (
+                        <span className="shrink-0 text-xs font-semibold text-danger">Invalid</span>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-success">
+                          <CheckCircle2 size={14} /> Ready
+                        </span>
+                      )}
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Quantity</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums">
+                          {entry.row.currentQty || '—'}
+                        </dd>
+                      </div>
+                      <div className="rounded-md bg-muted/40 p-2">
+                        <dt className="text-muted-foreground">Selling price</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums">
+                          {entry.row.sellingPrice || '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                    {entry.error && (
+                      <p className="mt-2 break-words text-xs text-danger">{entry.error}</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+              <div className="hidden max-h-[32rem] overflow-auto sm:block">
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead>
                     <tr>

@@ -461,7 +461,9 @@ try {
   const forbiddenCreditSale = await authenticated('/api/commands/sale', cashierCookie, {
     operationId: `cashier-credit-${stamp}`,
     idempotencyKey: `cashier-credit:${stamp}`,
-    items: [{ inventoryItemId: sharedId, quantity: 1, discount: 0, unitPrice: 10 }],
+    items: [
+      { inventoryItemId: sharedId, quantity: 1, discount: 0, unitPrice: 10, saleUnit: 'piece' },
+    ],
     paymentMethod: 'credit',
     cashTendered: 0,
   });
@@ -571,7 +573,9 @@ try {
   const commands = Array.from({ length: 10 }, (_, index) => ({
     operationId: `sale-${stamp}-${index}`,
     idempotencyKey: `sale:${stamp}:${index}`,
-    items: [{ inventoryItemId: sharedId, quantity: 1, discount: 0, unitPrice: 10 }],
+    items: [
+      { inventoryItemId: sharedId, quantity: 1, discount: 0, unitPrice: 10, saleUnit: 'piece' },
+    ],
     paymentMethod: 'cash',
     cashTendered: 10,
     shiftId: activeShiftId,
@@ -710,7 +714,15 @@ try {
       await authenticated('/api/commands/sale', companyA.cookie, {
         operationId: `offline-sale-${stamp}-${index}`,
         idempotencyKey: `offline-sale:${stamp}:${index}`,
-        items: [{ inventoryItemId: replayProductId, quantity: 1, discount: 0, unitPrice: 10 }],
+        items: [
+          {
+            inventoryItemId: replayProductId,
+            quantity: 1,
+            discount: 0,
+            unitPrice: 10,
+            saleUnit: 'piece',
+          },
+        ],
         paymentMethod: 'cash',
         cashTendered: 10,
         shiftId: activeShiftId,
@@ -722,33 +734,46 @@ try {
     true
   );
   assert.equal(new Set(offlineSales.map((result) => result.body.sale.transactionId)).size, 20);
-  const [companyASalesReport, companyBSalesReport, companyBProductReport, companyBMetrics] =
-    await Promise.all([
-      authenticated('/api/pos-store?store=sales&report=sales&limit=100', companyA.cookie),
-      authenticated('/api/pos-store?store=sales&report=sales&limit=100', companyB.cookie),
-      authenticated(
-        '/api/pos-store?store=sales&report=sales-by-product&limit=100',
-        companyB.cookie
-      ),
-      authenticated('/api/pos-store?store=sales&metrics=true', companyB.cookie),
-    ]);
+  const [
+    companyASalesReport,
+    companyAStockBalanceReport,
+    companyBSalesReport,
+    companyBProductReport,
+    companyBMetrics,
+  ] = await Promise.all([
+    authenticated('/api/pos-store?store=sales&report=sales&limit=100', companyA.cookie),
+    authenticated(
+      '/api/pos-store?store=sales&report=sales-stock-balance&limit=100',
+      companyA.cookie
+    ),
+    authenticated('/api/pos-store?store=sales&report=sales&limit=100', companyB.cookie),
+    authenticated('/api/pos-store?store=sales&report=sales-by-product&limit=100', companyB.cookie),
+    authenticated('/api/pos-store?store=sales&metrics=true', companyB.cookie),
+  ]);
   const replayTransactionIds = new Set(
     offlineSales.map((result) => result.body.sale.transactionId)
   );
   for (const [label, result] of [
     ['company A sales report', companyASalesReport],
+    ['company A stock balance report', companyAStockBalanceReport],
     ['company B sales report', companyBSalesReport],
     ['company B product report', companyBProductReport],
     ['company B metrics', companyBMetrics],
   ]) {
-    assert.equal(
-      result.response.status,
-      200,
-      `${label} failed: ${JSON.stringify(result.body)}`
-    );
+    assert.equal(result.response.status, 200, `${label} failed: ${JSON.stringify(result.body)}`);
   }
-  assert.ok(Array.isArray(companyASalesReport.body.rows), 'Company A sales report rows are missing');
-  assert.ok(Array.isArray(companyBSalesReport.body.rows), 'Company B sales report rows are missing');
+  assert.ok(
+    Array.isArray(companyASalesReport.body.rows),
+    'Company A sales report rows are missing'
+  );
+  assert.ok(
+    Array.isArray(companyAStockBalanceReport.body.rows),
+    'Company A stock balance report rows are missing'
+  );
+  assert.ok(
+    Array.isArray(companyBSalesReport.body.rows),
+    'Company B sales report rows are missing'
+  );
   assert.ok(
     Array.isArray(companyBProductReport.body.rows),
     'Company B product report rows are missing'
@@ -758,6 +783,15 @@ try {
       .length,
     20
   );
+  const stockBalanceRows = companyAStockBalanceReport.body.rows.filter((row) =>
+    replayTransactionIds.has(row.transactionId)
+  );
+  assert.equal(stockBalanceRows.length, 20);
+  assert.equal(stockBalanceRows[0].customerName, 'Walk-in Customer');
+  assert.equal(stockBalanceRows[0].quantity, 1);
+  assert.equal(stockBalanceRows[0].saleUnit, 'piece');
+  assert.equal(stockBalanceRows[0].stockUnitsSold, 1);
+  assert.equal(typeof stockBalanceRows[0].stockHistoryStatus, 'string');
   assert.deepEqual(companyBSalesReport.body.rows, []);
   assert.deepEqual(companyBProductReport.body.rows, []);
   assert.equal(companyBMetrics.body.completedCount, 0);
@@ -768,10 +802,171 @@ try {
   );
   assert.equal(replayFinalStock.body[0].currentQty, 10);
 
+  const bundleCases = [
+    { unit: 'pack', unitsPerSale: 6, stock: 12, price: 50, closing: 6 },
+    { unit: 'carton', unitsPerSale: 12, stock: 12, price: 100, closing: 0 },
+  ];
+  const bundleProductIds = new Map();
+  for (const bundle of bundleCases) {
+    const bundleId = `${bundle.unit}-stock-${stamp}`;
+    bundleProductIds.set(bundle.unit, bundleId);
+    const bundleProduct = {
+      ...product(`${bundle.unit} stock test`),
+      id: bundleId,
+      sku: `${bundle.unit.toUpperCase()}-${stamp}`,
+      currentQty: bundle.stock,
+      packQuantity: bundle.unitsPerSale,
+      packUnit: bundle.unit,
+      packPrice: bundle.price,
+    };
+    const bundleStock = await authenticated('/api/commands/stock-adjustment', companyA.cookie, {
+      operationId: `bundle-stock-${bundle.unit}-${stamp}`,
+      idempotencyKey: `bundle-stock:${bundle.unit}:${stamp}`,
+      product: bundleProduct,
+      quantityDelta: bundle.stock,
+    });
+    assert.equal(bundleStock.response.status, 200);
+    const bundleSale = await authenticated('/api/commands/sale', companyA.cookie, {
+      operationId: `bundle-sale-${bundle.unit}-${stamp}`,
+      idempotencyKey: `bundle-sale:${bundle.unit}:${stamp}`,
+      items: [
+        {
+          inventoryItemId: bundleId,
+          quantity: 1,
+          discount: 0,
+          unitPrice: bundle.price,
+          saleUnit: bundle.unit,
+        },
+      ],
+      paymentMethod: 'cash',
+      cashTendered: bundle.price,
+      shiftId: activeShiftId,
+    });
+    assert.equal(bundleSale.response.status, 201);
+    assert.equal(bundleSale.body.sale.items[0].unitsPerSale, bundle.unitsPerSale);
+    assert.equal(bundleSale.body.sale.items[0].saleUnit, bundle.unit);
+    const bundleBalance = await authenticated(
+      `/api/pos-store?store=inventory&ids=${bundleId}`,
+      companyA.cookie
+    );
+    assert.equal(bundleBalance.body[0].currentQty, bundle.closing);
+  }
+  const bundleStockReport = await authenticated(
+    '/api/pos-store?store=sales&report=sales-stock-balance&limit=100',
+    companyA.cookie
+  );
+  assert.equal(bundleStockReport.response.status, 200);
+  for (const bundle of bundleCases) {
+    const row = bundleStockReport.body.rows.find(
+      (item) => item.inventoryItemId === bundleProductIds.get(bundle.unit)
+    );
+    assert.ok(row, `${bundle.unit} sale is missing from the stock balance report`);
+    assert.equal(row.stockHistoryStatus, 'recorded');
+    assert.equal(row.quantity, 1);
+    assert.equal(row.unitsPerSale, bundle.unitsPerSale);
+    assert.equal(row.stockUnitsSold, bundle.unitsPerSale);
+    assert.equal(row.openingStockBeforeSale, bundle.stock);
+    assert.equal(row.closingStockAfterSale, bundle.closing);
+    assert.equal(row.openingStockForDay, 0);
+    assert.equal(row.closingStockForDay, bundle.closing);
+  }
+
+  // A previous business day's closing movement must become today's opening
+  // balance, even when the product has no movement at midnight.
+  const carryProductId = `daily-carry-${stamp}`;
+  const carryProduct = {
+    ...product('Daily Carryover Product'),
+    id: carryProductId,
+    sku: `DAILY-CARRY-${stamp}`,
+    currentQty: 10,
+  };
+  const carryStock = await authenticated('/api/commands/stock-adjustment', companyA.cookie, {
+    operationId: `carry-stock-${stamp}`,
+    idempotencyKey: `carry-stock:${stamp}`,
+    product: carryProduct,
+    quantityDelta: 10,
+  });
+  assert.equal(carryStock.response.status, 200);
+  const carrySales = [];
+  for (const day of ['yesterday', 'today']) {
+    const sale = await authenticated('/api/commands/sale', companyA.cookie, {
+      operationId: `carry-sale-${day}-${stamp}`,
+      idempotencyKey: `carry-sale:${day}:${stamp}`,
+      items: [
+        {
+          inventoryItemId: carryProductId,
+          quantity: 1,
+          discount: 0,
+          unitPrice: 10,
+          saleUnit: 'piece',
+        },
+      ],
+      paymentMethod: 'cash',
+      cashTendered: 10,
+      shiftId: activeShiftId,
+    });
+    assert.equal(sale.response.status, 201);
+    carrySales.push({ sale: sale.body.sale, movementId: sale.body.stockMovements?.[0]?.id });
+  }
+  const [year, month, day] = businessDate.split('-').map(Number);
+  const yesterdayDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+  const priorDate = new Date(Date.UTC(year, month - 1, day - 2)).toISOString().slice(0, 10);
+  const carryMovementDates = [
+    [carryStock.body.stockMovement.id, `${priorDate}T08:00:00+01:00`],
+    [carrySales[0].movementId, `${yesterdayDate}T12:00:00+01:00`],
+    [carrySales[1].movementId, `${businessDate}T12:00:00+01:00`],
+  ];
+  for (const [movementId, timestamp] of carryMovementDates) {
+    assert.equal(typeof movementId, 'string');
+    await cleanupClient.query(
+      `UPDATE pos_tenant_records
+       SET data = jsonb_set(data, '{createdAt}', to_jsonb($3::text), true)
+       WHERE tenant_id = $1 AND store_name = 'stockMovements' AND record_id = $2`,
+      [companyA.tenant.id, movementId, new Date(timestamp).toISOString()]
+    );
+  }
+  for (let index = 0; index < carrySales.length; index += 1) {
+    const timestamp = new Date(
+      `${index === 0 ? yesterdayDate : businessDate}T12:00:00+01:00`
+    ).toISOString();
+    await cleanupClient.query(
+      `UPDATE pos_tenant_sales
+       SET timestamp = $3::timestamptz,
+           data = jsonb_set(data, '{timestamp}', to_jsonb($3::text), true)
+       WHERE tenant_id = $1 AND id = $2`,
+      [companyA.tenant.id, carrySales[index].sale.id, timestamp]
+    );
+  }
+  const carryReport = await authenticated(
+    `/api/pos-store?store=sales&report=sales-stock-balance&from=${yesterdayDate}&to=${businessDate}&limit=100`,
+    companyA.cookie
+  );
+  assert.equal(carryReport.response.status, 200);
+  const yesterdayCarryRow = carryReport.body.rows.find(
+    (row) => row.saleId === carrySales[0].sale.id
+  );
+  const todayCarryRow = carryReport.body.rows.find((row) => row.saleId === carrySales[1].sale.id);
+  assert.ok(yesterdayCarryRow, 'Yesterday carryover sale is missing from the stock report');
+  assert.ok(todayCarryRow, 'Today carryover sale is missing from the stock report');
+  assert.equal(yesterdayCarryRow.openingStockForDay, 10);
+  assert.equal(yesterdayCarryRow.closingStockForDay, 9);
+  assert.equal(todayCarryRow.openingStockForDay, yesterdayCarryRow.closingStockForDay);
+  assert.equal(todayCarryRow.openingStockBeforeSale, 9);
+  assert.equal(todayCarryRow.closingStockAfterSale, 8);
+  assert.equal(todayCarryRow.closingStockForDay, 8);
+
   const creditSale = await authenticated('/api/commands/sale', companyA.cookie, {
     operationId: `credit-sale-${stamp}`,
     idempotencyKey: `credit-sale:${stamp}`,
-    items: [{ inventoryItemId: replayProductId, quantity: 1, discount: 0, unitPrice: 10 }],
+    items: [
+      {
+        inventoryItemId: replayProductId,
+        quantity: 1,
+        discount: 0,
+        unitPrice: 10,
+        saleUnit: 'piece',
+      },
+    ],
     paymentMethod: 'credit',
     cashTendered: 0,
     shiftId: activeShiftId,

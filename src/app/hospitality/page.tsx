@@ -487,7 +487,87 @@ export default function HospitalityPage() {
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-card">
+            <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+              <div className="space-y-2 p-3 sm:hidden">
+                {reservations.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                    No reservations yet.
+                  </p>
+                ) : (
+                  reservations.map((reservation) => (
+                    <article key={reservation.id} className="rounded-lg border border-border p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="break-all font-mono text-xs font-semibold">
+                            {reservation.reservationCode}
+                          </h3>
+                          <p className="mt-1 break-words text-sm font-semibold">
+                            {reservation.guestName}
+                          </p>
+                          <p className="mt-0.5 break-all text-xs text-muted-foreground">
+                            {reservation.guestPhone}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold capitalize">
+                          {reservationDisplayStatus(reservation)}
+                        </span>
+                      </div>
+                      <p className="mt-3 break-words text-sm">{reservation.serviceName}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {new Date(reservation.checkInAt).toLocaleString()} –{' '}
+                        {new Date(reservation.checkOutAt).toLocaleString()}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <span className="text-xs capitalize text-muted-foreground">
+                          {reservationPaymentStatus(reservation)}
+                        </span>
+                        <span className="text-sm font-bold tabular-nums">
+                          {formatMoney(reservation.total, settings.currency)}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
+                        {reservation.status === 'reserved' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateReservationStatus(reservation, 'checked-in')}
+                            className="min-h-9 rounded-md bg-primary/10 px-3 text-xs font-semibold text-primary"
+                          >
+                            Check in
+                          </button>
+                        )}
+                        {reservation.status === 'checked-in' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateReservationStatus(reservation, 'checked-out')}
+                            className="min-h-9 rounded-md bg-success/10 px-3 text-xs font-semibold text-success"
+                          >
+                            Check out
+                          </button>
+                        )}
+                        {reservation.status !== 'checked-out' && reservation.status !== 'cancelled' && (
+                          <button
+                            type="button"
+                            onClick={() => editReservation(reservation)}
+                            className="min-h-9 rounded-md border border-border px-3 text-xs font-semibold"
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {reservation.status === 'reserved' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateReservationStatus(reservation, 'cancelled')}
+                            className="min-h-9 rounded-md border border-danger/30 px-3 text-xs font-semibold text-danger"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+              <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                   <tr>
@@ -572,8 +652,9 @@ export default function HospitalityPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
               {reservations.length === 0 && (
-                <p className="p-8 text-center text-sm text-muted-foreground">
+                <p className="hidden p-8 text-center text-sm text-muted-foreground sm:block">
                   No reservations yet.
                 </p>
               )}

@@ -476,6 +476,51 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
     }
   };
 
+  const renderTransferAction = (transfer: WarehouseTransfer) => (
+    <>
+      {view === 'approvals' &&
+        transfer.status === 'requested' &&
+        hasPermission('warehouse-approve') && (
+          <button
+            type="button"
+            onClick={() => void approve(transfer)}
+            className="rounded-lg bg-warning/10 px-3 py-2 text-xs font-bold text-warning hover:bg-warning/20"
+          >
+            Approve
+          </button>
+        )}
+      {transfer.status === 'approved' && hasPermission('warehouse-dispatch') && (
+        <button
+          type="button"
+          onClick={() => void dispatch(transfer)}
+          className="rounded-lg bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20"
+        >
+          Dispatch
+        </button>
+      )}
+      {view === 'approvals' &&
+        ['dispatched', 'partially-received'].includes(transfer.status) &&
+        hasPermission('warehouse-approve') && (
+          <button
+            type="button"
+            onClick={() => openFinalApproval(transfer)}
+            className="rounded-lg bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20"
+          >
+            Review & accept
+          </button>
+        )}
+      {view === 'release' &&
+        ['dispatched', 'partially-received'].includes(transfer.status) && (
+          <span className="text-xs text-muted-foreground">Awaiting approval</span>
+        )}
+      {transfer.status === 'received' && (
+        <span className="inline-flex items-center gap-1 text-xs text-success">
+          <CheckCircle2 size={14} /> Received
+        </span>
+      )}
+    </>
+  );
+
   return (
     <div id="overview" className="mx-auto w-full max-w-screen-2xl space-y-4 p-3 sm:p-5 lg:p-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
@@ -1241,7 +1286,66 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
           {loading ? (
             <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
           ) : (
-            <div className="mt-4 overflow-x-auto">
+            <>
+              <div className="mt-4 space-y-2 sm:hidden">
+                {payload.transfers
+                  .filter((transfer) =>
+                    view === 'approvals'
+                      ? ['requested', 'dispatched', 'partially-received'].includes(
+                          transfer.status
+                        )
+                      : true
+                  )
+                  .map((transfer) => {
+                    const fromLocation = payload.locations.find(
+                      (location) => location.id === transfer.fromLocationId
+                    )?.name ?? 'Unknown location';
+                    const toLocation = payload.locations.find(
+                      (location) => location.id === transfer.toLocationId
+                    )?.name ?? 'Unknown location';
+                    const totalItems = transfer.lines.reduce(
+                      (sum, line) => sum + line.quantityRequested,
+                      0
+                    );
+
+                    return (
+                      <article key={transfer.id} className="rounded-lg border border-border p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h4 className="break-words text-sm font-semibold">
+                              {transfer.transferNumber}
+                            </h4>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {new Date(transfer.requestedAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold capitalize">
+                            {transfer.status.replace('-', ' ')}
+                          </span>
+                        </div>
+                        <div className="mt-3 rounded-md bg-muted/40 p-2 text-xs">
+                          <p className="break-words font-medium">{fromLocation}</p>
+                          <ArrowRight size={13} className="my-1 text-muted-foreground" />
+                          <p className="break-words font-medium">{toLocation}</p>
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Requested quantity: <span className="font-semibold text-foreground">{totalItems}</span>
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">{renderTransferAction(transfer)}</div>
+                      </article>
+                    );
+                  })}
+                {payload.transfers.filter((transfer) =>
+                  view === 'approvals'
+                    ? ['requested', 'dispatched', 'partially-received'].includes(transfer.status)
+                    : true
+                ).length === 0 && (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                    No transfers recorded yet.
+                  </p>
+                )}
+              </div>
+              <div className="mt-4 hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[760px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -1288,49 +1392,7 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                         <td className="px-2 py-3 capitalize">
                           {transfer.status.replace('-', ' ')}
                         </td>
-                        <td className="px-2 py-3">
-                          {view === 'approvals' &&
-                            transfer.status === 'requested' &&
-                            hasPermission('warehouse-approve') && (
-                              <button
-                                type="button"
-                                onClick={() => void approve(transfer)}
-                                className="mr-2 rounded-lg bg-warning/10 px-3 py-1.5 font-bold text-warning hover:bg-warning/20"
-                              >
-                                Approve
-                              </button>
-                            )}
-                          {transfer.status === 'approved' &&
-                            hasPermission('warehouse-dispatch') && (
-                              <button
-                                type="button"
-                                onClick={() => void dispatch(transfer)}
-                                className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
-                              >
-                                Dispatch
-                              </button>
-                            )}
-                          {view === 'approvals' &&
-                            ['dispatched', 'partially-received'].includes(transfer.status) &&
-                            hasPermission('warehouse-approve') && (
-                              <button
-                                type="button"
-                                onClick={() => openFinalApproval(transfer)}
-                                className="rounded-lg bg-primary/10 px-3 py-1.5 font-bold text-primary hover:bg-primary/20"
-                              >
-                                Review & accept
-                              </button>
-                            )}
-                          {view === 'release' &&
-                            ['dispatched', 'partially-received'].includes(transfer.status) && (
-                              <span className="text-muted-foreground">Awaiting approval</span>
-                            )}
-                          {transfer.status === 'received' && (
-                            <span className="inline-flex items-center gap-1 text-success">
-                              <CheckCircle2 size={14} /> Received
-                            </span>
-                          )}
-                        </td>
+                        <td className="px-2 py-3">{renderTransferAction(transfer)}</td>
                       </tr>
                     ))}
                   {payload.transfers.filter((transfer) =>
@@ -1346,7 +1408,8 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
                   )}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </section>
       )}
@@ -1359,7 +1422,49 @@ export default function WarehouseScreen({ view = 'overview' }: { view?: Warehous
             <Warehouse size={16} className="text-primary" />
             <h3 className="font-bold">Recent warehouse activity</h3>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 space-y-2 sm:hidden">
+            {payload.ledger.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                No warehouse activity recorded yet.
+              </p>
+            ) : (
+              payload.ledger.map((entry) => (
+                <article key={entry.id} className="rounded-lg border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h4 className="break-words text-sm font-semibold">{entry.productName}</h4>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {entry.sku} · {new Date(entry.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 text-sm font-bold ${entry.quantityDelta < 0 ? 'text-danger' : 'text-success'}`}
+                    >
+                      {entry.quantityDelta > 0 ? '+' : ''}
+                      {entry.quantityDelta} {entry.unit}
+                    </span>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Action</dt>
+                      <dd className="mt-0.5 font-medium capitalize">{entry.type.replace('-', ' ')}</dd>
+                    </div>
+                    <div className="rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Balance</dt>
+                      <dd className="mt-0.5 font-medium">{entry.balanceAfter} {entry.unit}</dd>
+                    </div>
+                    <div className="col-span-2 rounded-md bg-muted/40 p-2">
+                      <dt className="text-muted-foreground">Performed by</dt>
+                      <dd className="mt-0.5 break-words font-medium">
+                        {entry.performedBy} · {entry.performedByRole}
+                      </dd>
+                    </div>
+                  </dl>
+                </article>
+              ))
+            )}
+          </div>
+          <div className="mt-4 hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[900px] text-left text-xs">
               <thead>
                 <tr className="border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground">
