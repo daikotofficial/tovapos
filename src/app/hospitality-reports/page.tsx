@@ -129,23 +129,23 @@ export default function HospitalityReportsPage() {
       <PermissionGate permission="reports">
         <div className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
           <section className="ui-filter-bar p-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="space-y-1 text-xs font-semibold">
+            <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[15rem_15rem_minmax(18rem,1fr)_15rem_15rem]">
+              <label className="min-w-0 space-y-1 text-xs font-semibold">
                 <span>From</span>
                 <DatePicker value={from} onChange={setFrom} />
               </label>
-              <label className="space-y-1 text-xs font-semibold">
+              <label className="min-w-0 space-y-1 text-xs font-semibold">
                 <span>To</span>
                 <DatePicker value={to} onChange={setTo} />
               </label>
-              <label className="min-w-56 flex-1 space-y-1 text-xs font-semibold">
+              <label className="min-w-0 space-y-1 text-xs font-semibold sm:col-span-2 xl:col-span-1">
                 <span>Search bookings</span>
                 <div className="relative">
                   <Search size={15} className="absolute left-3 top-2.5 text-muted-foreground" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Guest, booking code, room or phone"
+                    placeholder="Guest, code, room or phone"
                     className="ui-control w-full py-2 pl-9 pr-3 text-sm"
                   />
                 </div>
@@ -153,7 +153,7 @@ export default function HospitalityReportsPage() {
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="ui-control px-3 py-2 text-sm"
+                className="ui-control w-full min-w-0 px-3 py-2 text-sm"
               >
                 <option value="all">All booking statuses</option>
                 <option value="reserved">Reserved</option>
@@ -164,7 +164,7 @@ export default function HospitalityReportsPage() {
               <select
                 value={payment}
                 onChange={(e) => setPayment(e.target.value)}
-                className="ui-control px-3 py-2 text-sm"
+                className="ui-control w-full min-w-0 px-3 py-2 text-sm"
               >
                 <option value="all">All payment statuses</option>
                 <option value="paid">Paid</option>

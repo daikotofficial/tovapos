@@ -220,7 +220,7 @@ export default function SignupForm({
                 autoComplete="tel"
                 {...register('phone', { required: 'Phone number is required' })}
                 className={inputClass(!!errors.phone)}
-                placeholder="0803 123 4567 or +234 803 123 4567"
+                placeholder="0803 123 4567"
               />
               {errors.phone && <p className={errorClass}>{errors.phone.message}</p>}
             </div>

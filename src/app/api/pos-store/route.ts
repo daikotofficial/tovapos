@@ -2115,6 +2115,46 @@ export async function PUT(request: NextRequest) {
           );
         }
         record.phone = normalizedPhone;
+
+        if (record.discountRules !== undefined) {
+          if (!Array.isArray(record.discountRules) || record.discountRules.length > 100) {
+            throw new HttpError(400, 'Customer discount rules are invalid', 'VALIDATION_ERROR');
+          }
+          const seenProducts = new Set<string>();
+          record.discountRules = record.discountRules.map((value) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) {
+              throw new HttpError(400, 'Customer discount rule is invalid', 'VALIDATION_ERROR');
+            }
+            const rule = value as Record<string, unknown>;
+            const inventoryItemId =
+              typeof rule.inventoryItemId === 'string' ? rule.inventoryItemId.trim() : '';
+            const discountValue = Number(rule.value);
+            const maxQuantity =
+              rule.maxQuantity === undefined ? undefined : Number(rule.maxQuantity);
+            if (
+              typeof rule.id !== 'string' ||
+              !inventoryItemId ||
+              seenProducts.has(inventoryItemId) ||
+              !['percentage', 'fixed-unit-price'].includes(String(rule.type)) ||
+              !Number.isFinite(discountValue) ||
+              discountValue < 0 ||
+              (rule.type === 'percentage' && discountValue > 100) ||
+              typeof rule.active !== 'boolean' ||
+              (maxQuantity !== undefined && (!Number.isInteger(maxQuantity) || maxQuantity < 1))
+            ) {
+              throw new HttpError(400, 'Customer discount rule is invalid', 'VALIDATION_ERROR');
+            }
+            seenProducts.add(inventoryItemId);
+            return {
+              id: rule.id,
+              inventoryItemId,
+              type: rule.type,
+              value: discountValue,
+              active: rule.active,
+              ...(maxQuantity === undefined ? {} : { maxQuantity }),
+            };
+          });
+        }
       }
     }
 

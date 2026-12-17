@@ -2284,7 +2284,7 @@ function ReportsContent() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-[minmax(210px,1fr)_minmax(160px,180px)_minmax(160px,180px)_auto] lg:items-end">
+                <div className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(15rem,15rem))] lg:items-end">
                   {activeView === 'inventory' && (
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -2361,7 +2361,7 @@ function ReportsContent() {
                       </label>
                     </>
                   )}
-                  <label className="space-y-1">
+                  <label className="min-w-0 space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                       {activeView === 'sales-by-cashier'
                         ? 'From date and time'
@@ -2381,7 +2381,7 @@ function ReportsContent() {
                       />
                     )}
                   </label>
-                  <label className="space-y-1">
+                  <label className="min-w-0 space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                       {activeView === 'sales-by-cashier'
                         ? 'To date and time (exclusive)'
@@ -2405,7 +2405,7 @@ function ReportsContent() {
                     type="button"
                     onClick={applyCustomRange}
                     disabled={!draftRange.from || !draftRange.to || !draftHasChanges}
-                    className="h-10 rounded-md bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="h-10 rounded-md bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 lg:w-fit lg:justify-self-start"
                   >
                     Apply filters
                   </button>

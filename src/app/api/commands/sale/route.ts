@@ -10,6 +10,10 @@ import type {
   StockMovement,
 } from '@/lib/pos/types';
 import { calculateSaleLine, money } from '@/lib/pos/sale-calculations';
+import {
+  getConfiguredProductDiscountPercent,
+  resolveCustomerDiscountPercent,
+} from '@/lib/pos/customer-discounts';
 import { calculateBranchSaleBalance } from '@/lib/pos/warehouse-rules.mjs';
 import { loyaltyEarnedForSale, loyaltyRedemption } from '@/lib/pos/loyalty';
 import { getPosPool } from '@/lib/server/pos-db';
@@ -165,7 +169,8 @@ export async function POST(request: NextRequest) {
       assertWritePermission(auth, 'credit-sales');
       await assertTenantPlanPermission(auth.tenantId, 'credit-sales');
     }
-    const customerName =
+    const customerId = typeof body.customerId === 'string' ? body.customerId.trim() : '';
+    let customerName =
       typeof body.customerName === 'string' ? body.customerName.trim() : 'Walk-in Customer';
     const loyaltyPointsToRedeem = Math.max(0, Number(body.loyaltyPointsToRedeem ?? 0) || 0);
     const shiftId = typeof body.shiftId === 'string' ? body.shiftId : '';
@@ -178,6 +183,7 @@ export async function POST(request: NextRequest) {
       cashTendered,
       paymentBreakdown,
       customerName,
+      customerId,
       loyaltyPointsToRedeem,
       shiftId,
     });
@@ -240,6 +246,24 @@ export async function POST(request: NextRequest) {
         [auth.tenantId]
       );
       const settings = settingsResult.rows[0]?.data ?? {};
+      let selectedCustomer: Customer | undefined;
+      if (customerId) {
+        const customerResult = await client.query(
+          `SELECT data FROM pos_tenant_records
+           WHERE tenant_id = $1 AND store_name = 'customers' AND record_id = $2
+           FOR SHARE`,
+          [auth.tenantId, customerId]
+        );
+        selectedCustomer = customerResult.rows[0]?.data as Customer | undefined;
+        if (!selectedCustomer) {
+          throw new HttpError(
+            409,
+            'The selected customer no longer exists; refresh and try again',
+            'CUSTOMER_NOT_FOUND'
+          );
+        }
+        customerName = selectedCustomer.name;
+      }
       const inventoryResult = await client.query(
         `SELECT * FROM pos_tenant_inventory
          WHERE tenant_id = $1 AND id = ANY($2::text[])
@@ -298,9 +322,6 @@ export async function POST(request: NextRequest) {
         ) {
           throw new HttpError(409, `${row.name} is expired`, 'PRODUCT_EXPIRED');
         }
-        if (requested.discount > 0 && settings.allowCashierDiscounts === false) {
-          assertWritePermission(auth, 'give-discount');
-        }
         // Piece sales must never go below the recorded piece cost. Pack/carton
         // prices are deliberate bundle prices and are validated against their
         // configured price below, while stock still deducts the full bundle quantity.
@@ -340,6 +361,38 @@ export async function POST(request: NextRequest) {
         // Price changes belong to inventory management, not the sale command.
         if (requested.unitPrice !== canonicalPrice) {
           throw new HttpError(403, 'The selected unit price is no longer valid', 'PRICE_MISMATCH');
+        }
+        const customerRule = selectedCustomer?.discountRules?.find(
+          (rule) => rule.inventoryItemId === row.id && rule.active
+        );
+        const automaticDiscount = customerRule
+          ? resolveCustomerDiscountPercent(
+              customerRule,
+              canonicalPrice,
+              requested.quantity,
+              getConfiguredProductDiscountPercent(productData, canonicalPrice)
+            )
+          : getConfiguredProductDiscountPercent(productData, canonicalPrice);
+        const canApplyManualDiscount =
+          settings.allowCashierDiscounts !== false ||
+          auth.user.role === 'owner' ||
+          auth.user.role === 'super-admin' ||
+          auth.user.permissions.includes('give-discount');
+        const matchesAutomaticDiscount =
+          Math.abs(requested.discount - automaticDiscount) <= 0.000001;
+        if (customerRule && !matchesAutomaticDiscount) {
+          throw new HttpError(
+            409,
+            'The saved customer discount changed. Refresh the checkout and try again.',
+            'DISCOUNT_NOT_ALLOWED'
+          );
+        }
+        if (!canApplyManualDiscount && !matchesAutomaticDiscount) {
+          throw new HttpError(
+            403,
+            'You do not have permission to apply this discount.',
+            'DISCOUNT_NOT_ALLOWED'
+          );
         }
         const stockQuantity = requested.quantity * unitsPerSale;
         let nextQuantity: number;
@@ -517,6 +570,7 @@ export async function POST(request: NextRequest) {
         paymentBreakdown,
         changeGiven: Math.max(0, money(cashTendered - grandTotal)),
         customerName,
+        customerId: selectedCustomer?.id,
         timestamp: now,
         cashier: auth.user.name,
         cashierId: auth.user.id,
@@ -565,11 +619,15 @@ export async function POST(request: NextRequest) {
       let updatedCustomer: Customer | null = null;
       if (customerName && customerName.toLowerCase() !== 'walk-in customer') {
         const customerResult = await client.query(
-          `SELECT record_id, data FROM pos_tenant_records
-           WHERE tenant_id = $1 AND store_name = 'customers'
-             AND (lower(data->>'name') = lower($2) OR data->>'phone' = $2)
-           ORDER BY record_id LIMIT 1 FOR UPDATE`,
-          [auth.tenantId, customerName]
+          selectedCustomer
+            ? `SELECT record_id, data FROM pos_tenant_records
+               WHERE tenant_id = $1 AND store_name = 'customers' AND record_id = $2
+               FOR UPDATE`
+            : `SELECT record_id, data FROM pos_tenant_records
+               WHERE tenant_id = $1 AND store_name = 'customers'
+                 AND (lower(data->>'name') = lower($2) OR data->>'phone' = $2)
+               ORDER BY record_id LIMIT 1 FOR UPDATE`,
+          selectedCustomer ? [auth.tenantId, selectedCustomer.id] : [auth.tenantId, customerName]
         );
         if (customerResult.rows[0]) {
           const customer = customerResult.rows[0].data as Customer;

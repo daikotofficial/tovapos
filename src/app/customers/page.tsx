@@ -85,11 +85,20 @@ export default function CustomersPage() {
 
   const addRule = () => {
     const value = Number(ruleValue);
-    if (!ruleProductId || !Number.isFinite(value) || value < 0) {
+    if (
+      !ruleProductId ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (ruleType === 'percentage' && value > 100)
+    ) {
       toast.error('Select a product and enter a valid discount.');
       return;
     }
     const maxQuantity = Number(ruleQuantity);
+    if (ruleQuantity && (!Number.isInteger(maxQuantity) || maxQuantity < 1)) {
+      toast.error('The quantity limit must be a whole number greater than zero.');
+      return;
+    }
     const rule: CustomerDiscountRule = {
       id: `discount-${Date.now()}`,
       inventoryItemId: ruleProductId,
@@ -98,7 +107,15 @@ export default function CustomersPage() {
       active: true,
       ...(maxQuantity > 0 ? { maxQuantity } : {}),
     };
-    setForm({ ...form, discountRules: [...(form.discountRules ?? []), rule] });
+    setForm({
+      ...form,
+      discountRules: [
+        ...(form.discountRules ?? []).filter(
+          (existing) => existing.inventoryItemId !== ruleProductId
+        ),
+        rule,
+      ],
+    });
     setRuleProductId('');
     setRuleValue('');
     setRuleQuantity('');
@@ -343,7 +360,7 @@ export default function CustomersPage() {
             <p className="mb-3 text-xs text-muted-foreground">
               These discounts apply automatically when this customer is selected at checkout.
             </p>
-            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="grid min-w-0 grid-cols-1 gap-2">
               <NiceSelect
                 value={ruleProductId}
                 onChange={setRuleProductId}
@@ -352,30 +369,30 @@ export default function CustomersPage() {
                   value: item.id,
                   label: `${item.name} (${item.sku})`,
                 }))}
-                className="w-full min-w-0 sm:col-span-2 lg:col-span-5"
+                className="w-full min-w-0"
               />
-              <NiceSelect
-                value={ruleType}
-                onChange={(value) => setRuleType(value as CustomerDiscountRule['type'])}
-                options={[
-                  { value: 'percentage', label: 'Percent off' },
-                  { value: 'fixed-unit-price', label: 'Fixed unit price' },
-                ]}
-                className="w-full min-w-0 lg:col-span-3"
-              />
-              <div className="flex min-w-0 gap-2 lg:col-span-4">
+              <div className="grid min-w-0 grid-cols-[minmax(7.5rem,1.2fr)_minmax(4rem,0.8fr)_auto] gap-2">
+                <NiceSelect
+                  value={ruleType}
+                  onChange={(value) => setRuleType(value as CustomerDiscountRule['type'])}
+                  options={[
+                    { value: 'percentage', label: 'Percent off' },
+                    { value: 'fixed-unit-price', label: 'Fixed unit price' },
+                  ]}
+                  className="w-full min-w-0"
+                />
                 <input
                   type="number"
                   min="0"
                   value={ruleValue}
                   onChange={(e) => setRuleValue(e.target.value)}
                   placeholder={ruleType === 'percentage' ? '10' : '1750'}
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  className="ui-control w-full min-w-0 px-3 text-sm"
                 />
                 <button
                   type="button"
                   onClick={addRule}
-                  className="rounded-lg bg-secondary px-3 text-sm font-semibold"
+                  className="ui-button ui-button-secondary min-h-10 shrink-0 px-4 text-sm"
                 >
                   Add
                 </button>
@@ -386,7 +403,7 @@ export default function CustomersPage() {
                 value={ruleQuantity}
                 onChange={(e) => setRuleQuantity(e.target.value)}
                 placeholder="Qty limit (optional)"
-                className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm sm:col-span-2 lg:col-span-4"
+                className="ui-control w-full min-w-0 max-w-56 px-3 text-sm"
               />
             </div>
             <div className="mt-3 space-y-1">

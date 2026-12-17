@@ -689,6 +689,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
                     cashTendered: payload.sale.cashTendered,
                     paymentBreakdown: payload.sale.paymentBreakdown,
                     customerName: payload.sale.customerName,
+                    customerId: payload.sale.customerId,
                     loyaltyPointsToRedeem: payload.sale.loyaltyPointsRedeemed,
                     shiftId: payload.sale.shiftId,
                   }),
@@ -1754,6 +1755,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
                 cashTendered: input.cashTendered,
                 paymentBreakdown: input.paymentBreakdown,
                 customerName: input.customerName,
+                customerId: input.customerId,
                 loyaltyPointsToRedeem: input.loyaltyPointsToRedeem,
                 shiftId: input.shiftId,
               }),
@@ -1924,6 +1926,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
               ? Math.max(0, Number((input.cashTendered - saleTotals.grandTotal).toFixed(2)))
               : input.changeGiven,
           customerName: input.customerName || 'Walk-in Customer',
+          customerId: input.customerId,
           timestamp: now,
           cashier: input.cashier,
           cashierId: currentUser?.id,

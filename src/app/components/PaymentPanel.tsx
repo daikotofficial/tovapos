@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { CartItem } from './CheckoutScreen';
 import { formatMoney, getCurrencyInputPrefix } from '@/lib/pos/money';
-import { normalizeCustomerPhone } from '@/lib/pos/customer';
 import { usePosStore } from '@/lib/pos/PosStoreProvider';
 import type { PaymentBreakdown, PaymentMethod, SplitPaymentMethod } from '@/lib/pos/types';
+import type { Customer } from '@/lib/pos/types';
+import { getUniqueCustomerByText } from '@/lib/pos/customer-discounts';
 
 interface PaymentPanelProps {
   cart: CartItem[];
@@ -27,7 +28,9 @@ interface PaymentPanelProps {
   globalDiscount: number;
   setGlobalDiscount: (v: number) => void;
   customerName: string;
-  setCustomerName: (v: string) => void;
+  selectedCustomerId: string;
+  onCustomerInput: (value: string) => void;
+  onSelectCustomer: (customer: Customer | null) => void;
   paymentMethod: PaymentMethod;
   setPaymentMethod: (v: PaymentMethod) => void;
   cashTendered: string;
@@ -59,7 +62,9 @@ export default function PaymentPanel({
   globalDiscount,
   setGlobalDiscount,
   customerName,
-  setCustomerName,
+  selectedCustomerId,
+  onCustomerInput,
+  onSelectCustomer,
   paymentMethod,
   setPaymentMethod,
   cashTendered,
@@ -97,11 +102,8 @@ export default function PaymentPanel({
     paymentMethod === 'cash' && Number.isFinite(tenderedAmount) ? tenderedAmount - amountToPay : 0;
   const isChangeReady =
     paymentMethod === 'cash' && Number.isFinite(tenderedAmount) && tenderedAmount >= amountToPay;
-  const selectedCustomer = customers.find(
-    (customer) =>
-      customer.name.toLowerCase() === customerName.trim().toLowerCase() ||
-      normalizeCustomerPhone(customer.phone) === normalizeCustomerPhone(customerName)
-  );
+  const selectedCustomer = getUniqueCustomerByText(customers, customerName, selectedCustomerId);
+  const appliedCustomerDiscountCount = cart.filter((item) => item.customerDiscountLocked).length;
   useEffect(() => {
     setLoyaltyInputValue(loyaltyPointsToRedeem > 0 ? String(loyaltyPointsToRedeem) : '');
   }, [selectedCustomer?.id]);
@@ -136,7 +138,7 @@ export default function PaymentPanel({
             <input
               type="text"
               value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
+              onChange={(e) => onCustomerInput(e.target.value)}
               onFocus={() => setShowCustomerDropdown(true)}
               onBlur={() => setTimeout(() => setShowCustomerDropdown(false), 150)}
               placeholder="Search customer..."
@@ -152,7 +154,7 @@ export default function PaymentPanel({
                   <div
                     className="px-3 py-2 hover:bg-muted cursor-pointer"
                     onMouseDown={() => {
-                      setCustomerName('Walk-in Customer');
+                      onSelectCustomer(null);
                     }}
                   >
                     <p className="text-sm text-foreground">Walk-in Customer</p>
@@ -168,7 +170,7 @@ export default function PaymentPanel({
                       <div
                         key={c.id}
                         className="px-3 py-2 hover:bg-muted cursor-pointer"
-                        onMouseDown={() => setCustomerName(c.name)}
+                        onMouseDown={() => onSelectCustomer(c)}
                       >
                         <div className="flex items-center justify-between">
                           <p className="text-sm text-foreground">{c.name}</p>
@@ -186,6 +188,14 @@ export default function PaymentPanel({
             )}
           </div>
         </div>
+
+        {selectedCustomer?.discountRules?.some((rule) => rule.active) && (
+          <div className="border-b border-border bg-primary/5 px-4 py-2.5 text-xs text-foreground">
+            {appliedCustomerDiscountCount > 0
+              ? `Customer pricing applied to ${appliedCustomerDiscountCount} cart item${appliedCustomerDiscountCount === 1 ? '' : 's'}.`
+              : 'Saved customer pricing will apply automatically to matching products.'}
+          </div>
+        )}
 
         {selectedCustomer && settings.loyaltyEnabled && (
           <div className="border-b border-border px-4 py-3">

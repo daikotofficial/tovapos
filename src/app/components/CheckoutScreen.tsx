@@ -12,9 +12,13 @@ import { loadInventoryByIds, loadInventoryPage, lookupInventoryItem } from '@/li
 import { assertSellable, getDaysUntilExpiry } from '@/lib/pos/stock';
 import { getSaleUnitPrice, getUnitsPerSale, hasPackPricing, type SaleUnit } from '@/lib/pos/sale-units';
 import { formatMoney } from '@/lib/pos/money';
-import { getProductDiscountPercent, money, resolveTaxRate } from '@/lib/pos/sale-calculations';
+import { money, resolveTaxRate } from '@/lib/pos/sale-calculations';
 import { loyaltyRedemption } from '@/lib/pos/loyalty';
-import { normalizeCustomerPhone } from '@/lib/pos/customer';
+import {
+  getConfiguredProductDiscountPercent,
+  getUniqueCustomerByText,
+  resolveCustomerDiscountPercent,
+} from '@/lib/pos/customer-discounts';
 import Modal from '@/components/ui/Modal';
 import { getOpenSalesShift } from '@/lib/pos/sales-shift';
 import { writeCustomerDisplay } from '@/lib/customer-display/web-serial';
@@ -34,6 +38,7 @@ export interface CartItem {
   unitCost: number;
   discount: number;
   baseDiscount: number;
+  manualDiscount?: number;
   customerDiscountLocked?: boolean;
   taxApplicable: boolean;
   taxRate: number;
@@ -61,10 +66,11 @@ export default function CheckoutScreen() {
     hasPermission,
     customers,
   } = usePosStore();
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartState, setCart] = useState<CartItem[]>([]);
   const [scanInput, setScanInput] = useState('');
   const [globalDiscount, setGlobalDiscount] = useState(0);
   const [customerName, setCustomerName] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [cashTendered, setCashTendered] = useState('');
@@ -85,10 +91,31 @@ export default function CheckoutScreen() {
   const cartRef = useRef<CartItem[]>([]);
   const scanQueueRef = useRef<Promise<void>>(Promise.resolve());
 
+  const selectedCustomer = getUniqueCustomerByText(customers, customerName, selectedCustomerId);
+  const cart = useMemo(
+    () =>
+      cartState.map((item) => {
+        const rule = selectedCustomer?.discountRules?.find(
+          (candidate) => candidate.inventoryItemId === item.inventoryItemId && candidate.active
+        );
+        return {
+          ...item,
+          discount: rule
+            ? resolveCustomerDiscountPercent(
+                rule,
+                item.unitPrice,
+                item.quantity,
+                item.baseDiscount
+              )
+            : (item.manualDiscount ?? item.baseDiscount),
+          customerDiscountLocked: Boolean(rule),
+        };
+      }),
+    [cartState, selectedCustomer]
+  );
   useEffect(() => {
     cartRef.current = cart;
   }, [cart]);
-
   const subtotal = money(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
   const itemDiscountTotal = money(
     cart.reduce((sum, item) => sum + item.unitPrice * item.quantity * (item.discount / 100), 0)
@@ -132,11 +159,6 @@ export default function CheckoutScreen() {
     taxLines.reduce((sum, line) => sum + line.exclusiveTaxAmount, 0)
   );
   const grandTotal = money(discountedSubtotal + exclusiveTaxAmount);
-  const selectedCustomer = customers.find(
-    (customer) =>
-      customer.name.toLowerCase() === customerName.trim().toLowerCase() ||
-      normalizeCustomerPhone(customer.phone) === normalizeCustomerPhone(customerName)
-  );
   const loyaltyPreview = loyaltyRedemption(
     selectedCustomer,
     loyaltyPointsToRedeem,
@@ -154,37 +176,6 @@ export default function CheckoutScreen() {
       : appliedTaxRates.length === 1
         ? `${appliedTaxRates[0]}%`
         : 'mixed';
-
-  useEffect(() => {
-    const selectedCustomer = customers.find(
-      (customer) =>
-        customer.name.toLowerCase() === customerName.trim().toLowerCase() ||
-        normalizeCustomerPhone(customer.phone) === normalizeCustomerPhone(customerName)
-    );
-    setCart((current) =>
-      current.map((item) => {
-        const rule = selectedCustomer?.discountRules?.find(
-          (candidate) => candidate.inventoryItemId === item.inventoryItemId && candidate.active
-        );
-        if (!rule) {
-          return {
-            ...item,
-            discount: item.baseDiscount,
-            customerDiscountLocked: false,
-          };
-        }
-        const customerDiscount =
-          rule.type === 'percentage'
-            ? Math.min(100, Math.max(0, rule.value))
-            : Math.max(0, ((item.unitPrice - rule.value) / item.unitPrice) * 100);
-        return {
-          ...item,
-          discount: customerDiscount,
-          customerDiscountLocked: true,
-        };
-      })
-    );
-  }, [customerName, customers]);
 
   useEffect(() => {
     if (!selectedCustomer || paymentMethod === 'credit') setLoyaltyPointsToRedeem(0);
@@ -285,25 +276,25 @@ export default function CheckoutScreen() {
           toast.warning('Controlled item. Manager approval may be required before selling.');
         }
 
-        const selectedCustomer = customers.find(
-          (customer) =>
-            customer.name.toLowerCase() === customerName.trim().toLowerCase() ||
-            normalizeCustomerPhone(customer.phone) === normalizeCustomerPhone(customerName)
+        const selectedCustomer = getUniqueCustomerByText(
+          customers,
+          customerName,
+          selectedCustomerId
         );
-        const rule = selectedCustomer?.discountRules?.find(
-          (candidate) => candidate.inventoryItemId === product.id && candidate.active
-        );
-        const customerDiscount = rule
-          ? rule.type === 'percentage'
-            ? Math.min(100, Math.max(0, rule.value))
-            : Math.max(0, ((product.sellingPrice - rule.value) / product.sellingPrice) * 100)
-          : 0;
+        const saleUnitPrice = getSaleUnitPrice(product, saleUnit);
         setCart((prev) => {
           const existing = prev.find((item) => item.inventoryItemId === product.id);
           if (existing) {
             const next = prev.map((item) =>
               item.inventoryItemId === product.id
-                ? { ...item, quantity: item.quantity + 1, saleUnit, unitsPerSale, unitPrice: getSaleUnitPrice(product, saleUnit), availableQty: product.currentQty }
+                ? {
+                    ...item,
+                    quantity: item.quantity + 1,
+                    saleUnit,
+                    unitsPerSale,
+                    unitPrice: saleUnitPrice,
+                    availableQty: product.currentQty,
+                  }
                 : item
             );
             cartRef.current = next;
@@ -321,14 +312,14 @@ export default function CheckoutScreen() {
             batchLot: product.batchLot,
             expiryDate: product.expiryDate,
             quantity: 1,
-            unitPrice: getSaleUnitPrice(product, saleUnit),
+            unitPrice: saleUnitPrice,
             saleUnit,
             unitsPerSale,
             packUnit: hasPackPricing(product) ? product.packUnit : undefined,
             unitCost: product.unitCost,
-            discount: rule ? customerDiscount : getProductDiscountPercent(product),
-            baseDiscount: getProductDiscountPercent(product),
-            customerDiscountLocked: Boolean(rule),
+            baseDiscount: getConfiguredProductDiscountPercent(product, saleUnitPrice),
+            manualDiscount: getConfiguredProductDiscountPercent(product, saleUnitPrice),
+            discount: getConfiguredProductDiscountPercent(product, saleUnitPrice),
             taxApplicable: Boolean(
               product.taxApplicable || Number(product.taxRate) > 0
             ),
@@ -354,7 +345,7 @@ export default function CheckoutScreen() {
         setIsScanning(false);
       }
     },
-    [customers, customerName, isHydrated, settings.taxMode, settings.taxRate]
+    [customers, customerName, selectedCustomerId, isHydrated, settings.taxMode, settings.taxRate]
   );
 
   const confirmPackSelection = () => {
@@ -460,7 +451,13 @@ export default function CheckoutScreen() {
 
     setCart((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, quantity: qty, availableQty: inventoryItem.currentQty } : item
+        item.id === id
+          ? {
+              ...item,
+              quantity: qty,
+              availableQty: inventoryItem.currentQty,
+            }
+          : item
       )
     );
   };
@@ -477,7 +474,31 @@ export default function CheckoutScreen() {
     const unitsPerSale = getUnitsPerSale(inventoryItem, saleUnit);
     try { assertSellable(inventoryItem, cartItem.quantity * unitsPerSale); }
     catch (error) { toast.error(getErrorMessage(error)); return; }
-    setCart((prev) => prev.map((item) => item.id === id ? { ...item, saleUnit, unitsPerSale, unitPrice: getSaleUnitPrice(inventoryItem, saleUnit), availableQty: inventoryItem.currentQty } : item));
+    const unitPrice = getSaleUnitPrice(inventoryItem, saleUnit);
+    const baseDiscount = getConfiguredProductDiscountPercent(
+      inventoryItem,
+      getSaleUnitPrice(inventoryItem, saleUnit)
+    );
+    const manualDiscount =
+      cartItem.manualDiscount === cartItem.baseDiscount
+        ? baseDiscount
+        : (cartItem.manualDiscount ?? baseDiscount);
+    setCart((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              saleUnit,
+              unitsPerSale,
+              unitPrice,
+              baseDiscount,
+              manualDiscount,
+              discount: manualDiscount,
+              availableQty: inventoryItem.currentQty,
+            }
+          : item
+      )
+    );
   };
 
   const updateItemDiscount = (id: string, discount: number) => {
@@ -492,7 +513,13 @@ export default function CheckoutScreen() {
     }
     setCart((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, discount: Math.min(100, Math.max(0, discount)) } : item
+        item.id === id
+          ? {
+              ...item,
+              discount: Math.min(100, Math.max(0, discount)),
+              manualDiscount: Math.min(100, Math.max(0, discount)),
+            }
+          : item
       )
     );
   };
@@ -510,6 +537,7 @@ export default function CheckoutScreen() {
     setGlobalDiscount(0);
     setCashTendered('');
     setCustomerName('');
+    setSelectedCustomerId('');
     setLoyaltyPointsToRedeem(0);
     setPaymentMethod('cash');
   };
@@ -579,6 +607,7 @@ export default function CheckoutScreen() {
         changeGiven: paymentMethod === 'cash' && tendered ? tendered - amountToPay : undefined,
         paymentBreakdown: paymentMethod === 'split' ? normalizedSplit : undefined,
         customerName,
+        customerId: selectedCustomer?.id,
         loyaltyPointsToRedeem: loyaltyPreview.points,
         cashier: currentUser?.name ?? 'Unknown cashier',
         shiftId: activeShift?.id,
@@ -638,7 +667,15 @@ export default function CheckoutScreen() {
           globalDiscount={globalDiscount}
           setGlobalDiscount={updateGlobalDiscount}
           customerName={customerName}
-          setCustomerName={setCustomerName}
+          selectedCustomerId={selectedCustomerId}
+          onCustomerInput={(value) => {
+            setCustomerName(value);
+            setSelectedCustomerId('');
+          }}
+          onSelectCustomer={(customer) => {
+            setCustomerName(customer?.name ?? 'Walk-in Customer');
+            setSelectedCustomerId(customer?.id ?? '');
+          }}
           paymentMethod={paymentMethod}
           setPaymentMethod={setPaymentMethod}
           cashTendered={cashTendered}

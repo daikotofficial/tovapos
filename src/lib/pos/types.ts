@@ -121,6 +121,7 @@ export interface SaleLineItem {
 export interface SaleTransaction {
   id: string;
   transactionId: string;
+  customerId?: string;
   items: SaleLineItem[];
   subtotal: number;
   discountTotal: number;
@@ -280,6 +281,7 @@ export interface CompleteSaleInput {
   changeGiven?: number;
   paymentBreakdown?: PaymentBreakdown;
   customerName?: string;
+  customerId?: string;
   loyaltyPointsToRedeem?: number;
   cashier: string;
   shiftId?: string;

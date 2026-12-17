@@ -227,7 +227,7 @@ export default function InputVatPage() {
                 </button>
               </div>
             </div>
-            <div className="grid gap-3 border-b border-border p-4 md:grid-cols-[1fr_180px_180px]">
+            <div className="grid min-w-0 gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1fr)_15rem_15rem]">
               <div className="relative">
                 <Search size={15} className="absolute left-3 top-2.5 text-muted-foreground" />
                 <input
@@ -240,8 +240,14 @@ export default function InputVatPage() {
                   className={`${input} pl-9`}
                 />
               </div>
-              <DatePicker value={from} onChange={setFrom} placeholder="From date" />
-              <DatePicker value={to} onChange={setTo} placeholder="To date" />
+              <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground">
+                <span className="block">From date</span>
+                <DatePicker value={from} onChange={setFrom} placeholder="From date" />
+              </label>
+              <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground">
+                <span className="block">To date</span>
+                <DatePicker value={to} onChange={setTo} placeholder="To date" />
+              </label>
             </div>
             <div className="space-y-2 sm:hidden">
               {visible.length === 0 ? (

@@ -53,7 +53,7 @@ export default function NiceSelect<T extends string = string>({
       >
         <span
           title={selected?.label ?? placeholder}
-          className={selected ? 'min-w-0 break-words' : 'min-w-0 break-words text-muted-foreground'}
+          className={selected ? 'min-w-0 truncate' : 'min-w-0 truncate text-muted-foreground'}
         >
           {selected?.label ?? placeholder}
         </span>

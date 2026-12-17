@@ -278,10 +278,16 @@
   input,
   select,
   textarea {
+    min-width: 0;
+    max-width: 100%;
     accent-color: var(--primary);
     background-color: var(--background);
     color: var(--foreground);
     color-scheme: light;
+  }
+
+  button {
+    max-width: 100%;
   }
 
   #add-stock-form input[type='number'] {

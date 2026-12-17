@@ -54,7 +54,7 @@ export default function DateTimePicker({
   const update = (date: Date, time = parsed.time) => onChange(`${isoDate(date)}T${time}`);
 
   return (
-    <div ref={ref} className="relative w-full">
+    <div ref={ref} className="relative w-full max-w-60 min-w-0">
       <button
         type="button"
         onClick={() => {
