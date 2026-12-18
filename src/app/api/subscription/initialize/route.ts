@@ -7,6 +7,9 @@ export async function POST(request: NextRequest) {
   try {
     assertSameOrigin(request);
     const auth = await requireAuth(request);
+    if (auth.user.role !== 'owner' && auth.user.role !== 'super-admin') {
+      throw new HttpError(403, 'Only a business owner can manage the subscription.', 'SUBSCRIPTION_FORBIDDEN');
+    }
     const body = (await request.json()) as Record<string, unknown>;
     const planId = body.planId;
     const billingCycle = body.billingCycle;
@@ -17,6 +20,14 @@ export async function POST(request: NextRequest) {
       [auth.tenantId]
     );
     const settings = (result.rows[0]?.data || {}) as Record<string, unknown>;
+    const activeUntil = Date.parse(String(settings.subscriptionRenewsAt || ''));
+    if (settings.subscriptionStatus === 'active' && Number.isFinite(activeUntil) && activeUntil > Date.now()) {
+      throw new HttpError(
+        409,
+        'Your current subscription is active. Plan changes are available after it expires.',
+        'SUBSCRIPTION_ACTIVE'
+      );
+    }
     const callback = process.env.PAYSTACK_CALLBACK_URL?.trim() || `${request.nextUrl.origin}/settings?payment=callback`;
     const callbackUrl = new URL(callback);
     callbackUrl.searchParams.set('payment', 'callback');

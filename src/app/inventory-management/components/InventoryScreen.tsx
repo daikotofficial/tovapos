@@ -314,18 +314,20 @@ export default function InventoryScreen() {
           <h2 className="text-lg font-bold tracking-tight text-foreground">Your inventory</h2>
           <p className="mt-1 text-sm text-muted-foreground">Search, filter, and manage products without leaving this page.</p>
         </div>
-        <Link
-          href="/barcode-management"
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-card transition hover:border-primary hover:text-primary"
-        >
-          <Barcode size={14} /> Barcode management
-        </Link>
-        <Link
-          href="/inventory-management/bulk-upload"
-          className="ui-button ui-button-primary min-h-10 text-xs"
-        >
-          <Upload size={14} /> Bulk product add
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Link
+            href="/barcode-management"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-card transition hover:border-primary hover:text-primary"
+          >
+            <Barcode size={14} /> Barcode management
+          </Link>
+          <Link
+            href="/inventory-management/bulk-upload"
+            className="ui-button ui-button-primary min-h-10 text-xs"
+          >
+            <Upload size={14} /> Bulk product add
+          </Link>
+        </div>
       </div>
       <InventoryFilters
         search={search}

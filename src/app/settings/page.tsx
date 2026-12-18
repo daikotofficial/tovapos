@@ -6,6 +6,7 @@ import {
   Bell,
   Barcode,
   Building2,
+  Check,
   CheckCircle2,
   CreditCard,
   KeyRound,
@@ -37,12 +38,14 @@ import {
   testCustomerDisplay,
 } from '@/lib/customer-display/web-serial';
 import {
+  getPlanCyclePrice,
   getProductUsage,
   hasActiveSubscription,
   isOnPremiseDeployment,
   subscriptionPlans,
   type SubscriptionPlanId,
 } from '@/lib/pos/subscription';
+import { formatMoney } from '@/lib/pos/money';
 
 export default function SettingsPage() {
   return (
@@ -84,17 +87,31 @@ function SettingsPageContent() {
   const subscriptionState = subscriptionIsActive
     ? 'Active'
     : settings.subscriptionStatus === 'active'
-      ? 'Expired or incomplete'
-      : settings.subscriptionStatus ?? 'Not active';
+      ? 'Expired'
+      : settings.subscriptionStatus === 'past-due'
+        ? 'Payment overdue'
+        : settings.subscriptionStatus === 'cancelled'
+          ? 'Cancelled'
+          : settings.subscriptionStatus === 'trialing'
+            ? 'Trial'
+            : 'Not active';
   const isViewOnly = Boolean(
     currentUser?.permissions.includes('view-only') &&
     currentUser.role !== 'owner' &&
     currentUser.role !== 'super-admin'
   );
+  const canManageSubscription =
+    currentUser?.role === 'owner' || currentUser?.role === 'super-admin';
 
   useEffect(() => {
-    setForm(settings);
+    setForm({ ...settings, currency: 'NGN', fontFamily: 'Inter' });
   }, [settings]);
+
+  useEffect(() => {
+    if (settings.subscriptionBillingCycle === 'monthly' || settings.subscriptionBillingCycle === 'yearly') {
+      setBillingCycle(settings.subscriptionBillingCycle);
+    }
+  }, [settings.subscriptionBillingCycle]);
 
   useEffect(() => {
     const reference = searchParams.get('reference') || searchParams.get('trxref');
@@ -134,16 +151,12 @@ function SettingsPageContent() {
       appShell.style.setProperty('--primary', brandColor);
       appShell.style.setProperty('--ring', brandColor);
       appShell.style.setProperty('--primary-foreground', brandForeground(brandColor));
-      appShell.style.setProperty(
-        '--font-sans',
-        `${form.fontFamily ?? 'Inter'}, ui-sans-serif, system-ui, sans-serif`
-      );
     }
-  }, [form.fontFamily, form.themeColor, form.themeMode, isHydrated, tenant?.id]);
+  }, [form.themeColor, form.themeMode, isHydrated, tenant?.id]);
 
   const save = async () => {
     try {
-      await updateSettings(form);
+      await updateSettings({ ...form, currency: 'NGN', fontFamily: 'Inter' });
       setSaved(true);
       toast.success('Settings saved successfully.');
       window.setTimeout(() => setSaved(false), 1800);
@@ -189,6 +202,14 @@ function SettingsPageContent() {
       toast.info('Delux is custom-priced. Please contact Tova for onboarding.');
       return;
     }
+    if (!canManageSubscription) {
+      toast.error('Only a business owner can manage the subscription.');
+      return;
+    }
+    if (subscriptionIsActive) {
+      toast.info(`Your current plan is active until ${expiryLabel}. You can change plans after it expires.`);
+      return;
+    }
     setPayingPlan(subscriptionPlanId);
     try {
       const response = await fetch('/api/subscription/initialize', {
@@ -219,17 +240,35 @@ function SettingsPageContent() {
           : 'Manage your retail business, products, sales, inventory, and receipts'
       }
     >
-      <div id="account-security">
-        <AccountSecurityCard />
-      </div>
-      <WorkstationPrinterCard />
-      <CustomerDisplayCard />
+      <section
+        aria-labelledby="account-devices-heading"
+        className="mx-auto max-w-7xl space-y-3 px-3 pt-4 sm:px-6"
+      >
+        <div>
+          <h2 id="account-devices-heading" className="text-lg font-bold tracking-tight">
+            Account and workstation
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage your sign-in, receipt printer, and customer display for this device.
+          </p>
+        </div>
+        <div id="account-security"><AccountSecurityCard /></div>
+        <WorkstationPrinterCard />
+        <CustomerDisplayCard />
+      </section>
       {!isViewOnly && (
         <PermissionGate permission="settings">
-          <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:space-y-5 sm:p-6">
-            <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto rounded-xl border border-border bg-card/95 p-2 shadow-card backdrop-blur scrollbar-thin">
+          <div className="mx-auto max-w-7xl px-3 py-4 sm:p-6">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
+              <nav
+                aria-label="Settings sections"
+                className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-2 shadow-card scrollbar-thin lg:sticky lg:top-4 lg:h-fit lg:flex-col lg:gap-1"
+              >
+                <p className="hidden px-3 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground lg:block">
+                  Settings menu
+                </p>
               {[
-                ...(!isOnPremise ? [['subscription', 'Plan']] : []),
+                ...(!isOnPremise ? [['subscription', 'Subscription']] : []),
                 ['loyalty', 'Loyalty'],
                 ['business-profile', 'Business'],
                 ['tax-receipts', 'Tax & Receipts'],
@@ -247,128 +286,209 @@ function SettingsPageContent() {
                   <a
                     key={id}
                     href={`#${id}`}
-                    className="whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                    className="whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
                   >
                     {label}
                   </a>
                 ))}
             </nav>
+            <div className="min-w-0 space-y-5">
             {!isOnPremise && (
               <div
                 id="subscription"
-                className="scroll-mt-16 bg-card border border-border rounded-xl shadow-card"
+                className="scroll-mt-16 overflow-hidden rounded-xl border border-border bg-card shadow-card"
               >
-                <div className="px-4 py-3 border-b border-border flex items-center gap-2">
-                  <CreditCard size={16} className="text-primary" />
-                  <span className="text-sm font-semibold">Subscription & Plan</span>
-                </div>
-                <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-4">
-                  <div className="rounded-lg bg-muted/40 px-4 py-3">
-                    <p className="text-xs font-bold uppercase text-muted-foreground">
-                      Current plan
-                    </p>
-                    <p className="mt-1 text-lg font-bold">{productUsage.plan.name}</p>
+                <div className="border-b border-border px-5 py-4">
+                  <div className="flex items-center gap-2">
+                    <CreditCard size={17} className="text-primary" />
+                    <h2 className="text-base font-bold tracking-tight">Plan and billing</h2>
                   </div>
-                  <div className="rounded-lg bg-muted/40 px-4 py-3">
-                    <p className="text-xs font-bold uppercase text-muted-foreground">
-                      Product usage
-                    </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Review your current access, compare plans, and choose a billing period.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-xs font-semibold text-muted-foreground">Current plan</p>
+                    <p className="mt-1 text-lg font-bold">{productUsage.plan.name}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{subscriptionState}</p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-xs font-semibold text-muted-foreground">Product records</p>
                     <p className="mt-1 text-lg font-bold font-tabular">
                       {productUsage.currentProducts.toLocaleString()}
-                      {productUsage.limit
-                        ? ` / ${productUsage.limit.toLocaleString()}`
-                        : ' / Custom'}
+                      {productUsage.limit ? ` / ${productUsage.limit.toLocaleString()}` : ' / Custom'}
                     </p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Counts distinct product/batch records, not units in stock.
+                    <p className="mt-1 text-xs text-muted-foreground">Distinct products and batches; stock units are not capped.</p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-xs font-semibold text-muted-foreground">Access</p>
+                    <p className={`mt-1 text-lg font-bold ${subscriptionIsActive ? 'text-success' : 'text-warning'}`}>
+                      {subscriptionIsActive ? 'Active' : subscriptionState}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {subscriptionIsActive ? 'Your plan features are available.' : 'Renew your plan to continue access.'}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-muted/40 px-4 py-3">
-                    <p className="text-xs font-bold uppercase text-muted-foreground">Status</p>
-                    <p className={`mt-1 text-lg font-bold ${subscriptionIsActive ? 'text-primary' : 'text-warning'}`}>
-                      {subscriptionState}
-                    </p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      {subscriptionIsActive ? 'Your account can use subscribed features.' : 'Renew or contact support to restore access.'}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-muted/40 px-4 py-3">
-                    <p className="text-xs font-bold uppercase text-muted-foreground">Renewal date</p>
-                    <p className="mt-1 text-lg font-bold">{expiryLabel}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      {hasValidExpiry ? 'Subscription access ends on this date.' : 'A valid renewal date is required.'}
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-xs font-semibold text-muted-foreground">Access through</p>
+                    <p className="mt-1 text-lg font-bold">{hasValidExpiry ? expiryLabel : 'No active term'}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {hasValidExpiry ? 'Plan changes are available after this date.' : 'Your plan has no active paid term.'}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-4">
-                  <span className="text-xs font-semibold text-muted-foreground">Billing:</span>
-                  {(['monthly', 'yearly'] as const).map((cycle) => (
-                    <button
-                      key={cycle}
-                      type="button"
-                      onClick={() => setBillingCycle(cycle)}
-                      className={`rounded-md px-3 py-1.5 text-xs font-bold capitalize ${billingCycle === cycle ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}
+                <div className="border-y border-border bg-muted/20 px-4 py-4 sm:px-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="text-sm font-semibold">Billing period</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Each payment covers one term. TOVAPOS does not charge automatically.
+                      </p>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Billing period"
+                      className="inline-flex w-fit rounded-lg border border-border bg-card p-1"
                     >
-                      {cycle}
-                    </button>
-                  ))}
-                  <span className="text-xs text-muted-foreground">
-                    Yearly billing includes the published 5% discount. Payment is renewed manually.
-                  </span>
+                      {(['monthly', 'yearly'] as const).map((cycle) => (
+                        <button
+                          key={cycle}
+                          type="button"
+                          aria-pressed={billingCycle === cycle}
+                          disabled={subscriptionIsActive}
+                          onClick={() => setBillingCycle(cycle)}
+                          className={`min-h-10 rounded-md px-4 text-sm font-semibold capitalize transition-colors ${billingCycle === cycle ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'} disabled:cursor-not-allowed disabled:opacity-60`}
+                        >
+                          {cycle === 'yearly' ? 'Yearly · save 5%' : 'Monthly'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {subscriptionIsActive && (
+                    <p className="mt-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-foreground">
+                      Your current plan remains active through {expiryLabel}. To prevent
+                      overlapping charges or losing paid time, plan changes and renewal are
+                      available after that date.
+                    </p>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 gap-3 border-t border-border p-5 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-3 sm:p-5">
                   {planOptions.map((plan) => {
                     const active = (settings.subscriptionPlanId ?? 'starter') === plan.id;
+                    const planPrice = getPlanCyclePrice(plan, billingCycle);
                     const currentAndActive = active && subscriptionIsActive;
-                    const planPrice =
-                      billingCycle === 'yearly' && plan.monthlyPrice
-                        ? Math.round(plan.monthlyPrice * 12 * 0.95)
-                        : plan.monthlyPrice;
+                    const paidPlanBlocked = plan.id !== 'delux' && subscriptionIsActive;
                     return (
                       <div
                         key={plan.id}
                         className={`flex flex-col rounded-xl border p-4 ${
-                          active ? 'border-primary bg-primary/5' : 'border-border bg-background'
+                          active
+                            ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
+                            : plan.highlight
+                              ? 'border-primary/40 bg-background'
+                              : 'border-border bg-background'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="text-base font-black">{plan.name}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-bold">{plan.name}</h3>
+                              {active && (
+                                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                                  Current plan
+                                </span>
+                              )}
+                              {!active && plan.highlight && (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                  Popular
+                                </span>
+                              )}
+                            </div>
                             <p className="mt-1 text-xs leading-5 text-muted-foreground">
                               {plan.description}
                             </p>
                           </div>
-                          {active && <CheckCircle2 size={18} className="shrink-0 text-primary" />}
                         </div>
-                        <p className="mt-3 text-sm font-bold">
-                          {planPrice
-                            ? `NGN ${planPrice.toLocaleString()} / ${billingCycle === 'yearly' ? 'year' : 'month'}`
-                            : 'Custom'}
-                        </p>
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Product limit:{' '}
-                          {plan.productLimit ? plan.productLimit.toLocaleString() : 'Custom'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => void changePlan(plan.id)}
-                          disabled={currentAndActive || payingPlan !== null}
-                          className="mt-4 rounded-lg border border-border px-3 py-2 text-sm font-semibold disabled:opacity-60"
-                        >
-                          {currentAndActive
-                            ? 'Current plan'
-                            : payingPlan === plan.id
-                              ? 'Opening Paystack…'
-                              : plan.id === 'delux'
-                                ? 'Contact sales'
-                                : active
-                                  ? `Renew ${plan.name}`
-                                  : `Subscribe to ${plan.name}`}
-                        </button>
+                        <div className="mt-4 border-b border-border pb-4">
+                          {planPrice !== null ? (
+                            <>
+                              <p className="text-2xl font-bold font-tabular">
+                                {formatMoney(planPrice)}
+                              </p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                per {billingCycle === 'yearly' ? 'year, billed once' : 'month, billed once'}
+                              </p>
+                              {billingCycle === 'yearly' && (
+                                <p className="mt-1 text-xs font-semibold text-success">
+                                  Save {formatMoney((plan.monthlyPrice ?? 0) * 12 - planPrice)} compared with monthly billing
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-2xl font-bold">Custom pricing</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Tailored to your operation
+                              </p>
+                            </>
+                          )}
+                          <p className="mt-3 text-xs font-medium text-foreground">
+                            {plan.productLimit
+                              ? `Up to ${plan.productLimit.toLocaleString()} distinct product/batch records`
+                              : 'Custom product capacity'}
+                          </p>
+                        </div>
+                        <ul className="mt-4 flex-1 space-y-2.5">
+                          {plan.features.map((feature) => (
+                            <li
+                              key={feature}
+                              className="flex gap-2 text-xs leading-5 text-muted-foreground"
+                            >
+                              <Check
+                                size={15}
+                                className="mt-0.5 shrink-0 text-success"
+                                aria-hidden="true"
+                              />
+                              <span>{feature}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {plan.id === 'delux' ? (
+                          <a
+                            href="/support"
+                            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-3 py-2 text-sm font-semibold transition-colors hover:bg-muted"
+                          >
+                            Contact sales
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void changePlan(plan.id)}
+                            disabled={!canManageSubscription || paidPlanBlocked || payingPlan !== null}
+                            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {payingPlan === plan.id
+                              ? 'Opening secure checkout…'
+                              : currentAndActive
+                                ? `Active through ${expiryLabel}`
+                                : paidPlanBlocked
+                                  ? 'Available after current term'
+                                  : active
+                                    ? `Renew ${plan.name}`
+                                    : `Choose ${plan.name}`}
+                          </button>
+                        )}
+                        {!canManageSubscription && plan.id !== 'delux' && (
+                          <p className="mt-2 text-center text-xs text-muted-foreground">
+                            Only the business owner can change the plan.
+                          </p>
+                        )}
                       </div>
                     );
                   })}
                 </div>
+                <p className="px-5 pb-5 text-xs text-muted-foreground">Payments are processed securely by Paystack. Yearly prices include a 5% discount. No automatic renewal is set up.</p>
               </div>
             )}
 
@@ -575,16 +695,9 @@ function SettingsPageContent() {
               <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <label className="space-y-1">
                   <span className="text-xs text-muted-foreground">Currency</span>
-                  <NiceSelect
-                    value={form.currency}
-                    onChange={(currency) => setForm({ ...form, currency })}
-                    options={[
-                      { value: 'NGN', label: 'NGN' },
-                      { value: 'USD', label: 'USD' },
-                      { value: 'GHS', label: 'GHS' },
-                      { value: 'KES', label: 'KES' },
-                    ]}
-                  />
+                  <span className="flex min-h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-sm font-medium text-foreground">
+                    NGN (₦)
+                  </span>
                 </label>
                 <label className="space-y-1">
                   <span className="text-xs text-muted-foreground">Default VAT / Tax Rate (%)</span>
@@ -1266,25 +1379,12 @@ function SettingsPageContent() {
                       ]}
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-xs text-muted-foreground">Font</span>
-                    <NiceSelect
-                      value={form.fontFamily ?? 'Inter'}
-                      onChange={(fontFamily) => setForm({ ...form, fontFamily })}
-                      options={[
-                        'Inter',
-                        'Roboto',
-                        'Open Sans',
-                        'Lato',
-                        'Montserrat',
-                        'Poppins',
-                        'Nunito',
-                        'Source Sans 3',
-                        'Work Sans',
-                        'System UI',
-                      ].map((font) => ({ value: font, label: font }))}
-                    />
-                  </label>
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">Typography</span>
+                    <p className="flex min-h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-sm font-medium text-foreground">
+                      Inter · consistent across TOVAPOS
+                    </p>
+                  </div>
                   <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Wifi size={15} className="text-primary" />
@@ -1299,17 +1399,19 @@ function SettingsPageContent() {
               </div>
             </div>
 
-            <div className="px-5 py-4 border-t border-border flex items-center justify-between">
+            <div className="sticky bottom-2 z-20 flex items-center justify-between gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-modal backdrop-blur sm:px-5">
               <p className="text-xs text-muted-foreground">
                 {pendingSyncCount} update{pendingSyncCount === 1 ? '' : 's'} waiting to be sent.
               </p>
               <button
                 onClick={save}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold"
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 <Save size={14} />
-                {saved ? 'Saved' : 'Save Settings'}
+                {saved ? 'Saved' : 'Save changes'}
               </button>
+            </div>
+            </div>
             </div>
           </div>
         </PermissionGate>

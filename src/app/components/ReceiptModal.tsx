@@ -27,7 +27,7 @@ function formatReceiptTimestamp(value: string): string {
 
 function buildThermalReceiptText(sale: SaleTransaction, _currency: string, businessName: string, businessAddress: string | undefined, businessPhone: string | undefined, receiptFooter: string, taxLabel: string) {
   const width = 48;
-  const money = (value: number) => new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0);
+  const money = (value: number) => formatMoney(Number(value) || 0, 'NGN');
   const lines: string[] = [];
   const boldOn = '\u001bE\u0001';
   const boldOff = '\u001bE\u0000';

@@ -1,10 +1,11 @@
 export function formatMoney(amount: number, currency = 'NGN'): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
-  const normalizedCurrency = currency || 'NGN';
+  // Older tenant settings may contain another code, but TOVAPOS displays NGN.
+  void currency;
 
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat('en-NG', {
     style: 'currency',
-    currency: normalizedCurrency,
+    currency: 'NGN',
     minimumFractionDigits: safeAmount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })
@@ -13,5 +14,6 @@ export function formatMoney(amount: number, currency = 'NGN'): string {
 }
 
 export function getCurrencyInputPrefix(currency = 'NGN'): string {
-  return currency.toUpperCase();
+  void currency;
+  return '₦';
 }

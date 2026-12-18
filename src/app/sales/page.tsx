@@ -11,9 +11,11 @@ export default function SalesCheckoutPage() {
       subtitle="Scan barcode/SKU, sell products, and reduce stock instantly"
     >
       <PermissionGate permission="checkout">
-        <div className="px-3 py-4 sm:p-6">
+        <div className="flex flex-col gap-3 px-2 py-2 sm:px-3 sm:py-3 lg:h-full lg:min-h-0">
           <SalesShiftBar />
-          <CheckoutScreen />
+          <div className="lg:min-h-0 lg:flex-1">
+            <CheckoutScreen />
+          </div>
         </div>
       </PermissionGate>
     </AppLayout>

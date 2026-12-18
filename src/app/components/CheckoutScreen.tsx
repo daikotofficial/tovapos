@@ -628,7 +628,7 @@ export default function CheckoutScreen() {
   };
 
   return (
-    <div className="flex min-h-full flex-col overflow-visible lg:h-full lg:flex-row lg:overflow-hidden">
+    <div className="flex min-h-full flex-col overflow-visible lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col border-border lg:border-r lg:overflow-hidden">
         {pendingSyncCount > 0 && (
           <div className="px-4 py-2 bg-warning/10 border-b border-warning/20 text-xs font-medium text-warning">

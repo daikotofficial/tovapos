@@ -127,7 +127,7 @@ export default function InventoryFilters({
         Exports include every product matching the active filters, not only the current page.
       </p>
 
-      <div className="grid min-w-0 grid-cols-1 gap-2 px-3 py-3 sm:grid-cols-2 sm:gap-3 sm:px-4 lg:grid-cols-[minmax(18rem,1fr)_auto_auto_auto]">
+      <div className="grid min-w-0 grid-cols-1 gap-2 px-3 py-3 sm:grid-cols-2 sm:gap-3 sm:px-4 xl:grid-cols-[minmax(18rem,1fr)_auto_auto_auto]">
         {/* Search */}
         <div className="relative min-w-0">
           <Search

@@ -13,6 +13,15 @@ export interface SubscriptionPlan {
   highlight?: boolean;
 }
 
+export type BillingCycle = 'monthly' | 'yearly';
+
+export function getPlanCyclePrice(plan: SubscriptionPlan, cycle: BillingCycle): number | null {
+  if (plan.monthlyPrice === null) return null;
+  return cycle === 'yearly'
+    ? Math.round(plan.monthlyPrice * 12 * 0.95)
+    : plan.monthlyPrice;
+}
+
 const starterPermissions: Permission[] = [
   'view-only',
   'dashboard',

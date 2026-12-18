@@ -441,20 +441,20 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
 
   return (
     <aside
-      className="relative flex h-screen min-h-0 flex-col border-r border-border bg-card/90 shadow-sidebar backdrop-blur-xl transition-all duration-300 ease-smooth"
+      className="app-sidebar relative flex h-full min-h-0 flex-col border-r shadow-sidebar transition-all duration-300 ease-smooth"
       style={{ width: collapsed ? 76 : mobile ? '100%' : 272 }}
     >
       {/* Logo */}
       <div
-        className={`flex items-center gap-3 px-4 py-4 border-b border-border ${collapsed ? 'justify-center px-2' : ''}`}
+        className={`flex items-center gap-3 border-b border-white/10 bg-black/10 px-4 py-4 ${collapsed ? 'justify-center px-2' : ''}`}
       >
         <AppLogo src={settings.logoUrl || undefined} size={32} />
         {!collapsed && (
           <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-sm text-foreground leading-tight">
+            <span className="font-semibold text-sm leading-tight text-white">
               {settings.businessName || 'TOVAPOS'}
             </span>
-            <span className="text-xs text-muted-foreground leading-tight">
+            <span className="text-xs leading-tight text-white/65">
               {activeBusinessMode === 'hospitality' ? 'Hospitality' : 'Retail POS'}
             </span>
           </div>
@@ -494,7 +494,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                 <button
                   type="button"
                   onClick={() => setOpenGroup((current) => (current === group ? null : group))}
-                  className="flex w-full items-center justify-between px-4 pt-3 pb-1 text-left text-[11px] font-600 uppercase tracking-wide text-muted-foreground/70 hover:text-foreground"
+                  className="flex w-full items-center justify-between px-4 pt-4 pb-1.5 text-left text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50 hover:text-white/80"
                   aria-expanded={groupOpen}
                 >
                   <span>{group}</span>
@@ -513,8 +513,8 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                     }
                     className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors duration-150 ${
                       pathname === '/reports'
-                        ? 'bg-primary/10 font-semibold text-primary'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                        ? 'app-nav-active font-semibold'
+                        : 'text-white/70 hover:bg-white/8 hover:text-white'
                     } ${collapsed ? 'justify-center px-2' : ''}`}
                   >
                     <TrendingUp size={18} className="shrink-0" />
@@ -534,7 +534,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                     </div>
                   )}
                   {!collapsed && groupOpen && (
-                    <div className="ml-6 mt-1 space-y-1 border-l border-border pl-2">
+                    <div className="ml-6 mt-1 space-y-1 border-l border-white/15 pl-2">
                       {reportItems
                         .filter(
                           (report) => !report.permission || hasViewPermission(report.permission)
@@ -549,8 +549,8 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                               onClick={onNavigate}
                               className={`block rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
                                 isReportActive
-                                  ? 'bg-primary/10 text-primary'
-                                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                                  ? 'bg-white/10 text-white'
+                                  : 'text-white/65 hover:bg-white/8 hover:text-white'
                               }`}
                             >
                               {report.label}
@@ -565,7 +565,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                 <Link
                   href="/hospitality-reports"
                   onClick={onNavigate}
-                  className={`mx-2 flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold transition-colors ${pathname === '/hospitality-reports' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'} ${collapsed ? 'justify-center px-2' : ''}`}
+                  className={`mx-2 flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold transition-colors ${pathname === '/hospitality-reports' ? 'app-nav-active' : 'text-white/75 hover:bg-white/8 hover:text-white'} ${collapsed ? 'justify-center px-2' : ''}`}
                 >
                   <TrendingUp size={18} className="shrink-0" />
                   {!collapsed && <span className="truncate">Reports</span>}
@@ -601,8 +601,8 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                         onClick={onNavigate}
                         className={`flex items-center gap-3 px-3 py-2.5 rounded-md transition-all duration-150 ${
                           isActive
-                            ? 'bg-primary/10 text-primary font-semibold'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'app-nav-active font-semibold'
+                            : 'text-white/75 hover:bg-white/8 hover:text-white'
                         } ${collapsed ? 'justify-center px-2' : ''}`}
                       >
                         <Icon size={18} className="shrink-0" />
@@ -648,17 +648,17 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
       </nav>
 
       {/* Bottom: User + Collapse */}
-      <div className="border-t border-border">
+      <div className="border-t border-white/12 bg-black/10">
         {!collapsed && (
-          <div className="flex items-center gap-3 px-4 py-3">
-            <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-              <span className="text-xs font-semibold text-primary">AK</span>
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10">
+              <span className="text-xs font-semibold text-white">{(currentUser?.name ?? 'U').slice(0, 2).toUpperCase()}</span>
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-foreground truncate">
+              <p className="truncate text-sm font-semibold text-white">
                 {currentUser?.name ?? 'No user'}
               </p>
-              <p className="text-xs text-muted-foreground truncate capitalize">
+              <p className="truncate text-xs capitalize text-white/55">
                 {currentUser?.role.replace('-', ' ') ?? 'Unassigned'}
               </p>
             </div>
@@ -672,7 +672,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
                   toast.error(error instanceof Error ? error.message : 'Unable to sign out');
                 }
               }}
-              className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-danger transition-colors duration-150"
+              className="rounded-md p-2 text-white/60 transition-colors duration-150 hover:bg-white/10 hover:text-white"
               title="Sign out"
             >
               <LogOut size={14} />
@@ -681,7 +681,7 @@ export default function Sidebar({ collapsed, onToggle, onNavigate, mobile = fals
         )}
         <button
           onClick={onToggle}
-          className={`w-full flex items-center justify-center py-3 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-150 border-t border-border ${collapsed ? '' : 'gap-2'}`}
+          className={`w-full flex items-center justify-center border-t border-white/10 py-3 text-white/55 transition-colors duration-150 hover:bg-white/8 hover:text-white ${collapsed ? '' : 'gap-2'}`}
         >
           {collapsed ? (
             <ChevronRight size={16} />

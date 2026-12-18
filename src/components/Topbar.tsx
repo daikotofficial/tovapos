@@ -179,7 +179,7 @@ export default function Topbar({ title, subtitle, onOpenMenu }: TopbarProps) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 border-b border-border bg-card/85 backdrop-blur-xl">
+    <header className="app-topbar sticky top-0 z-30 shrink-0 border-b border-border bg-card">
       {tenant?.status === 'suspended' && (
         <div className="flex items-center gap-3 bg-danger px-4 py-2 text-xs font-bold text-white sm:px-6">
           <div className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15">
@@ -199,7 +199,7 @@ export default function Topbar({ title, subtitle, onOpenMenu }: TopbarProps) {
           </Link>
         </div>
       )}
-      <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 sm:px-6">
+      <div className="flex min-h-[4.25rem] items-center justify-between gap-3 px-3 py-2.5 sm:px-5 lg:px-7">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             {onOpenMenu && (
@@ -213,11 +213,11 @@ export default function Topbar({ title, subtitle, onOpenMenu }: TopbarProps) {
               </button>
             )}
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold text-foreground leading-tight">
+              <h1 className="truncate text-base font-bold leading-tight tracking-tight text-foreground sm:text-lg">
                 {title}
               </h1>
               {subtitle && (
-                <p className="hidden truncate text-xs text-muted-foreground sm:block">{subtitle}</p>
+                <p className="hidden truncate pt-0.5 text-xs text-muted-foreground sm:block">{subtitle}</p>
               )}
             </div>
           </div>

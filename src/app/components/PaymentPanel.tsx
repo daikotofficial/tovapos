@@ -49,9 +49,6 @@ interface PaymentPanelProps {
 
 const QUICK_AMOUNTS_BY_CURRENCY: Record<string, number[]> = {
   NGN: [1000, 5000, 10000, 20000],
-  USD: [20, 50, 100, 200],
-  GHS: [50, 100, 200, 500],
-  KES: [500, 1000, 2000, 5000],
 };
 
 export default function PaymentPanel({
@@ -104,6 +101,8 @@ export default function PaymentPanel({
     paymentMethod === 'cash' && Number.isFinite(tenderedAmount) && tenderedAmount >= amountToPay;
   const selectedCustomer = getUniqueCustomerByText(customers, customerName, selectedCustomerId);
   const appliedCustomerDiscountCount = cart.filter((item) => item.customerDiscountLocked).length;
+  const activeCustomerDiscountCount =
+    selectedCustomer?.discountRules?.filter((rule) => rule.active).length ?? 0;
   useEffect(() => {
     setLoyaltyInputValue(loyaltyPointsToRedeem > 0 ? String(loyaltyPointsToRedeem) : '');
   }, [selectedCustomer?.id]);
@@ -189,11 +188,11 @@ export default function PaymentPanel({
           </div>
         </div>
 
-        {selectedCustomer?.discountRules?.some((rule) => rule.active) && (
+        {activeCustomerDiscountCount > 0 && (
           <div className="border-b border-border bg-primary/5 px-4 py-2.5 text-xs text-foreground">
             {appliedCustomerDiscountCount > 0
-              ? `Customer pricing applied to ${appliedCustomerDiscountCount} cart item${appliedCustomerDiscountCount === 1 ? '' : 's'}.`
-              : 'Saved customer pricing will apply automatically to matching products.'}
+              ? `Saved customer pricing applied to ${appliedCustomerDiscountCount} cart item${appliedCustomerDiscountCount === 1 ? '' : 's'}.`
+              : `No saved discount matches the products in this cart. This customer has ${activeCustomerDiscountCount} active product rule${activeCustomerDiscountCount === 1 ? '' : 's'}; check the configured products on the customer record.`}
           </div>
         )}
 
@@ -498,7 +497,7 @@ export default function PaymentPanel({
       </div>
 
       {/* Process Button */}
-      <div className="sticky bottom-16 z-20 shrink-0 border-t border-border bg-card/95 px-4 py-4 shadow-[0_-12px_28px_rgba(15,23,42,0.08)] backdrop-blur lg:static lg:shadow-none">
+      <div className="z-20 shrink-0 border-t border-border bg-card px-4 py-3">
         <button
           onClick={onProcessPayment}
           disabled={isProcessing || cart.length === 0}

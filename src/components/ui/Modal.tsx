@@ -54,11 +54,11 @@ export default function Modal({
         onClick={onClose}
       />
       <div
-        className={`print-modal-shell relative flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] min-w-0 ${sizeMap[size]} flex-col overflow-hidden rounded-xl border border-border bg-card shadow-modal slide-up sm:max-h-[90vh] sm:w-full`}
+        className={`print-modal-shell relative flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] min-w-0 ${sizeMap[size]} flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-modal slide-up sm:max-h-[92dvh] sm:w-full`}
       >
-        <div className="print-modal-header flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
+        <div className="print-modal-header flex shrink-0 items-start justify-between gap-4 border-b border-border bg-muted/35 px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <h2 id="modal-title" className="text-base font-semibold text-foreground">
+            <h2 id="modal-title" className="text-base font-bold tracking-tight text-foreground sm:text-lg">
               {title}
             </h2>
             {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
@@ -75,7 +75,7 @@ export default function Modal({
           {children}
         </div>
         {footer && (
-          <div className="print-modal-footer flex shrink-0 flex-col-reverse gap-2 border-t border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6 [&>button]:w-full sm:[&>button]:w-auto">
+          <div className="print-modal-footer flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-6 [&>button]:w-full sm:[&>button]:w-auto">
             {footer}
           </div>
         )}

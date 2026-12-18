@@ -7,6 +7,9 @@ export async function POST(request: NextRequest) {
   try {
     assertSameOrigin(request);
     const auth = await requireAuth(request);
+    if (auth.user.role !== 'owner' && auth.user.role !== 'super-admin') {
+      throw new HttpError(403, 'Only a business owner can verify a subscription payment.', 'SUBSCRIPTION_FORBIDDEN');
+    }
     const body = (await request.json()) as { reference?: unknown };
     const reference = typeof body.reference === 'string' ? body.reference : '';
     const ownership = await getPosPool().query(

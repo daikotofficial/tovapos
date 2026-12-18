@@ -1,11 +1,16 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { getSubscriptionPlan, type SubscriptionPlanId } from '@/lib/pos/subscription';
+import {
+  getPlanCyclePrice,
+  getSubscriptionPlan,
+  type BillingCycle,
+  type SubscriptionPlanId,
+} from '@/lib/pos/subscription';
 import { deliverAffiliateEvent, queueAffiliateSubscription } from './affiliate';
 import { getPosPool } from './pos-db';
 import { ensureSecuritySchema } from './security-schema';
 import { HttpError } from './security';
 
-export type BillingCycle = 'monthly' | 'yearly';
+export type { BillingCycle } from '@/lib/pos/subscription';
 export type PaidPlanId = Exclude<SubscriptionPlanId, 'delux'>;
 
 const PAYSTACK_URL = 'https://api.paystack.co';
@@ -28,11 +33,10 @@ function secret(): string {
 }
 
 export function planPriceMinor(planId: PaidPlanId, cycle: BillingCycle): number {
-  const plan = getSubscriptionPlan(planId);
-  if (typeof plan.monthlyPrice !== 'number') {
+  const naira = getPlanCyclePrice(getSubscriptionPlan(planId), cycle);
+  if (naira === null) {
     throw new HttpError(400, 'This plan requires a custom quote.', 'CUSTOM_PLAN');
   }
-  const naira = cycle === 'yearly' ? Math.round(plan.monthlyPrice * 12 * 0.95) : plan.monthlyPrice;
   return naira * 100;
 }
 

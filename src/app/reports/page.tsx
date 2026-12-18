@@ -2125,7 +2125,7 @@ function ReportsContent() {
 
     if (format === 'excel') {
       const worksheet = `<!doctype html><html><head><meta charset="utf-8" /><style>
-        body{font-family:Arial,sans-serif;color:#071412}
+        body{font-family:Inter,Arial,sans-serif;color:#071412}
         h1{font-size:20px;margin:0}
         h2{font-size:15px;margin:4px 0 14px;color:#0d9488}
         .meta{margin:0 0 14px;font-size:12px;color:#485653}

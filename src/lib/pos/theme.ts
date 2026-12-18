@@ -15,5 +15,7 @@ export function brandForeground(value: string | undefined): '#0f172a' | '#ffffff
     const linear = channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
     return total + linear * [0.2126, 0.7152, 0.0722][index];
   }, 0);
-  return luminance > 0.48 ? '#0f172a' : '#ffffff';
+  const contrastWithDark = (luminance + 0.05) / 0.05;
+  const contrastWithLight = 1.05 / (luminance + 0.05);
+  return contrastWithDark >= contrastWithLight ? '#0f172a' : '#ffffff';
 }

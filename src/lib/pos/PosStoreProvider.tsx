@@ -1027,11 +1027,10 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.style.removeProperty('--primary');
     root.style.removeProperty('--ring');
-    root.style.removeProperty('--font-sans');
     const themeMode = tenant?.id ? (settings.themeMode ?? 'light') : 'light';
     root.dataset.theme = themeMode;
     if (tenant?.id) window.localStorage.setItem(tenantThemeModeKey(tenant.id), themeMode);
-  }, [isHydrated, settings.fontFamily, settings.themeColor, settings.themeMode, tenant?.id]);
+  }, [isHydrated, settings.themeColor, settings.themeMode, tenant?.id]);
 
   const setActiveUserId = useCallback(
     (userId: string) => {

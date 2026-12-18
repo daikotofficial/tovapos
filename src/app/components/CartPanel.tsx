@@ -63,7 +63,7 @@ export default function CartPanel({
   quickProducts,
 }: CartPanelProps) {
   return (
-    <div className="flex min-h-[58svh] flex-col bg-background lg:h-full lg:min-h-0">
+    <div className="flex min-h-[21rem] flex-col bg-muted/20 sm:min-h-[23rem] lg:h-full lg:min-h-0">
       {/* Scan Bar */}
       <div className="border-b border-border bg-card px-3 py-3 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -75,7 +75,7 @@ export default function CartPanel({
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
               onKeyDown={onScanKeyDown}
-              placeholder="Scan barcode or type product name / SKU..."
+              placeholder="Scan barcode or search product..."
               className="w-full pl-9 pr-4 py-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all duration-150 scan-pulse font-tabular"
               disabled={isScanning}
               autoFocus
@@ -117,6 +117,8 @@ export default function CartPanel({
             )}
           </div>
           <button
+            aria-label={isScanning ? 'Finding product' : 'Scan or search'}
+            title={isScanning ? 'Finding product' : 'Scan or search'}
             onClick={() => {
               if (scanInput) void onScan(scanInput);
             }}
@@ -138,7 +140,7 @@ export default function CartPanel({
           )}
         </div>
 
-        <p className="mt-1.5 text-[10px] font-medium text-muted-foreground">
+        <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
           Scanner always ready — scan a barcode anywhere on this page. Press Enter to search typed
           names or SKUs.
         </p>
@@ -186,7 +188,7 @@ export default function CartPanel({
       {/* Cart Items */}
       <div className="flex-1 overflow-visible scrollbar-thin lg:overflow-y-auto">
         {cart.length === 0 ? (
-          <div className="flex min-h-[34svh] flex-col items-center justify-center gap-3 py-12 lg:h-full lg:min-h-0 lg:py-16">
+          <div className="flex min-h-[13rem] flex-col items-center justify-center gap-3 py-8 lg:h-full lg:min-h-0 lg:py-16">
             <div className="w-16 h-16 rounded-2xl bg-primary/5 flex items-center justify-center">
               <Package size={28} className="text-primary/40" />
             </div>
@@ -200,9 +202,9 @@ export default function CartPanel({
         ) : (
           <div className="divide-y divide-border">
             {cart.map((item) => (
-              <div
+                <div
                 key={item.id}
-                className={`px-3 py-3 transition-all duration-150 hover:bg-muted/30 sm:px-4 ${removingIds.has(item.id) ? 'cart-item-exit' : 'fade-in'}`}
+                className={`px-3 py-3 transition-all duration-150 hover:bg-card/80 sm:px-4 ${removingIds.has(item.id) ? 'cart-item-exit' : 'fade-in'}`}
               >
                 <div className="flex items-start gap-3">
                   {/* Info */}
@@ -216,28 +218,28 @@ export default function CartPanel({
                       {!item.requiresApproval && !item.isControlled && <Badge variant="standard" />}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">{item.genericName}</p>
-                    <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Package size={9} />
-                        <span className="font-mono">{item.sku}</span>
+                        <span>SKU <span className="font-mono">{item.sku}</span></span>
                       </span>
-                      {item.barcode && (
-                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                      {item.barcode && item.barcode.trim() !== item.sku.trim() && (
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                           <Scan size={9} />
-                          <span className="font-mono">{item.barcode}</span>
+                          <span>Barcode <span className="font-mono">{item.barcode}</span></span>
                         </span>
                       )}
-                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                         <FileText size={9} />
-                        {item.batchLot}
+                        Lot {item.batchLot}
                       </span>
                       {item.taxApplicable && item.taxRate > 0 && (
-                        <span className="text-[10px] font-medium text-primary">
+                        <span className="text-[11px] font-medium text-primary">
                           VAT {item.taxRate}%
                         </span>
                       )}
                       <span
-                        className={`flex items-center gap-1 text-[10px] font-medium ${(() => {
+                        className={`flex items-center gap-1 text-[11px] font-medium ${(() => {
                           const days = getDaysUntilExpiry(item.expiryDate);
                           return days <= 30 ? 'text-warning' : 'text-muted-foreground';
                         })()}`}
@@ -259,7 +261,7 @@ export default function CartPanel({
                 </div>
 
                 {/* Qty + Price Row */}
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="mt-3 flex flex-col items-stretch gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
                   {/* Quantity Controls */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -307,12 +309,16 @@ export default function CartPanel({
                   </div>
 
                   {/* Discount + Subtotal */}
-                  <div className="flex min-w-[8.5rem] shrink-0 items-center justify-between gap-2">
+                  <div className="flex w-full min-w-0 items-center justify-between gap-3 border-t border-border/70 pt-2 lg:w-auto lg:border-0 lg:pt-0">
                     <div className="flex items-center gap-1">
-                      <span className="whitespace-nowrap text-[10px] text-muted-foreground">
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">
                         {item.customerDiscountLocked ? 'Customer:' : 'Disc:'}
                       </span>
-                      <div className="relative">
+                      {item.customerDiscountLocked ? (
+                        <span className="inline-flex min-h-7 items-center rounded-md border border-primary/25 bg-primary/10 px-2 text-xs font-semibold tabular-nums text-foreground">
+                          {item.discount.toFixed(2)}% <span className="ml-1 font-normal text-muted-foreground">off</span>
+                        </span>
+                      ) : <div className="relative">
                         <input
                           type="number"
                           value={item.discount}
@@ -327,9 +333,9 @@ export default function CartPanel({
                         <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground">
                           %
                         </span>
-                      </div>
+                      </div>}
                     </div>
-                    <span className="text-sm font-semibold text-foreground font-tabular min-w-[56px] text-right">
+                    <span className="min-w-0 text-right text-base font-bold tabular-nums text-foreground lg:min-w-[5rem]">
                       {formatMoney(
                         item.unitPrice * item.quantity * (1 - item.discount / 100),
                         currency

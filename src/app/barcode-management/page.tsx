@@ -550,7 +550,7 @@ export default function BarcodeManagementPage() {
             border: 1px solid #cbd5e1;
             color: #000;
             text-align: center;
-            font-family: Arial, sans-serif;
+            font-family: Inter, Arial, sans-serif;
             background: #fff;
           }
           .barcode-label-content {
@@ -636,7 +636,7 @@ export default function BarcodeManagementPage() {
             border: 0;
             color: #000;
             text-align: center;
-            font-family: Arial, sans-serif;
+            font-family: Inter, Arial, sans-serif;
             break-after: page;
             page-break-after: always;
           }

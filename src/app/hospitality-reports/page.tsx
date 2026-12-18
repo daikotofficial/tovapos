@@ -129,7 +129,7 @@ export default function HospitalityReportsPage() {
       <PermissionGate permission="reports">
         <div className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
           <section className="ui-filter-bar p-4">
-            <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[15rem_15rem_minmax(18rem,1fr)_15rem_15rem]">
+            <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[11rem_11rem_minmax(14rem,1fr)_10.5rem_10.5rem]">
               <label className="min-w-0 space-y-1 text-xs font-semibold">
                 <span>From</span>
                 <DatePicker value={from} onChange={setFrom} />
@@ -155,7 +155,7 @@ export default function HospitalityReportsPage() {
                 onChange={(e) => setStatus(e.target.value)}
                 className="ui-control w-full min-w-0 px-3 py-2 text-sm"
               >
-                <option value="all">All booking statuses</option>
+                <option value="all">Any status</option>
                 <option value="reserved">Reserved</option>
                 <option value="checked-in">Checked in</option>
                 <option value="checked-out">Checked out</option>
@@ -166,7 +166,7 @@ export default function HospitalityReportsPage() {
                 onChange={(e) => setPayment(e.target.value)}
                 className="ui-control w-full min-w-0 px-3 py-2 text-sm"
               >
-                <option value="all">All payment statuses</option>
+                <option value="all">Any payment</option>
                 <option value="paid">Paid</option>
                 <option value="partial">Part-paid</option>
                 <option value="unpaid">Unpaid</option>
