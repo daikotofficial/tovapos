@@ -80,10 +80,13 @@ type ProductSalesHistoryRow = {
   productName: string;
   sku: string;
   quantity: number;
+  saleUnit: string;
+  unitsPerSale: number;
   unitPrice: number;
   discount: number;
   taxAmount: number;
   lineTotal: number;
+  netRevenue: number;
   unitCost: number;
   grossProfit: number;
 };
@@ -131,7 +134,7 @@ interface SalesShiftReportRow {
 
 const rangePresets: { id: ReportPreset; label: string; days?: number }[] = [
   { id: 'today', label: 'Today', days: 0 },
-  { id: '7d', label: '7 Days', days: 6 },
+  { id: '7d', label: '7 Days', days: 7 },
   { id: '1m', label: '1 Month', days: 30 },
   { id: '2m', label: '2 Months', days: 60 },
   { id: 'all', label: 'All Time' },
@@ -290,13 +293,24 @@ const reports: { id: ReportView; label: string; description: string; icon: React
   },
 ];
 
-function isCreditSale(sale: Pick<SaleTransaction, 'paymentMethod' | 'amountDue'>): boolean {
-  return sale.paymentMethod === 'credit' || Number(sale.amountDue ?? 0) > 0;
+function saleDueAmount(sale: SaleTransaction): number {
+  const total = Math.max(0, Number(sale.grandTotal) || 0);
+  const storedDue = sale.amountDue == null ? Number.NaN : Number(sale.amountDue);
+  if (Number.isFinite(storedDue)) return Math.min(total, Math.max(0, storedDue));
+  return sale.paymentMethod === 'credit' ? total : 0;
+}
+
+function saleCollectedAmount(sale: SaleTransaction): number {
+  const total = Math.max(0, Number(sale.grandTotal) || 0);
+  const storedPaid = sale.amountPaid == null ? Number.NaN : Number(sale.amountPaid);
+  if (Number.isFinite(storedPaid)) return Math.min(total, Math.max(0, storedPaid));
+  return Math.max(0, total - saleDueAmount(sale));
 }
 
 function salePaymentStatus(sale: SaleTransaction): string {
-  if (isCreditSale(sale)) return Number(sale.amountDue ?? sale.grandTotal) > 0 ? 'Unpaid' : 'Paid';
-  return sale.paymentStatus === 'partial' ? 'Partial' : 'Paid';
+  const due = saleDueAmount(sale);
+  if (due <= 0) return 'Paid';
+  return saleCollectedAmount(sale) > 0 ? 'Partial' : 'Unpaid';
 }
 
 function paymentMethodLabel(
@@ -341,10 +355,15 @@ function outputVatTaxBase(sale: SaleTransaction, item: SaleLineItem | null, vat:
 }
 
 function toDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 function formatReportTimestamp(value: string): string {
@@ -377,26 +396,24 @@ function createRange(preset: ReportPreset): ReportRange {
   if (preset === 'all') return { from: '', to, preset };
   const config = rangePresets.find((item) => item.id === preset);
   const days = config?.days ?? 30;
-  const fromDate = new Date(today);
-  fromDate.setDate(today.getDate() - days);
-  return { from: toDateInputValue(fromDate), to, preset };
+  const fromDate = new Date(`${to}T00:00:00Z`);
+  fromDate.setUTCDate(fromDate.getUTCDate() - Math.max(0, days - 1));
+  return { from: fromDate.toISOString().slice(0, 10), to, preset };
 }
 
 function dateTimeInputValue(value: string): string {
   if (!value) return '';
   if (value.includes('T')) return value.slice(0, 16);
-  const date = new Date(`${value}T00:00:00`);
-  if (!Number.isFinite(date.getTime())) return '';
-  return `${toDateInputValue(date)}T00:00`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00` : '';
 }
 
 function formatReportBoundary(value: string, endBoundary = false): string {
   if (!value) return endBoundary ? 'Open-ended' : 'Open-ended';
   const [datePart, timePart] = value.split('T');
   const [year, month, day] = datePart.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
+  const date = new Date(Date.UTC(year, month - 1, day));
   const dateLabel = new Intl.DateTimeFormat('en-NG', {
-    timeZone: 'Africa/Lagos',
+    timeZone: 'UTC',
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -1094,7 +1111,8 @@ function ReportsContent() {
       receivables: metricReceivables,
       grossProfit: metricGrossProfit,
       expenseTotal: metricExpenseTotal,
-      cogs: metricRevenue - metricGrossProfit,
+      cogs: salesMetrics?.cogs ?? 0,
+      vatCollected: salesMetrics?.vatCollected ?? 0,
       netProfit: metricGrossProfit - metricExpenseTotal,
       stockCostValue: metricStockCostValue,
       stockRetailValue: metricStockCostValue + metricStockMargin,
@@ -1129,7 +1147,7 @@ function ReportsContent() {
   }[];
   const serverCategoryRows = (serverReportRows['sales-by-category'] ?? []) as {
     category: string;
-    qty: number;
+    transactions: number;
     revenue: number;
   }[];
   const serverPaymentRows = (serverReportRows['payment-methods'] ?? []) as {
@@ -1594,8 +1612,8 @@ function ReportsContent() {
           sale.discountTotal.toFixed(2),
           sale.taxAmount.toFixed(2),
           sale.grandTotal.toFixed(2),
-          isCreditSale(sale) ? '0.00' : sale.grandTotal.toFixed(2),
-          isCreditSale(sale) ? Number(sale.amountDue ?? sale.grandTotal).toFixed(2) : '0.00',
+          saleCollectedAmount(sale).toFixed(2),
+          saleDueAmount(sale).toFixed(2),
           sale.syncStatus,
         ]),
       };
@@ -1641,7 +1659,7 @@ function ReportsContent() {
           'SKU',
           'Cashier',
           'Customer',
-          'Qty',
+          'Qty sold',
           'Unit Price',
           'Discount',
           'Line Total',
@@ -1655,7 +1673,7 @@ function ReportsContent() {
           row.sku,
           row.cashier,
           row.customerName || 'Walk-in Customer',
-          row.quantity.toString(),
+          `${row.quantity} ${row.saleUnit}`,
           row.unitPrice.toFixed(2),
           `${row.discount.toFixed(2)}%`,
           row.lineTotal.toFixed(2),
@@ -1712,7 +1730,7 @@ function ReportsContent() {
     if (activeView === 'profit') {
       return {
         filename: 'profit-report',
-        headers: ['Product', 'Units', 'Revenue', 'Profit', 'Margin'],
+        headers: ['Product', 'Stock units', 'Revenue excluding VAT', 'Profit', 'Margin'],
         rows: displayProductRows.map((product) => [
           product.name,
           product.qty.toString(),
@@ -1832,10 +1850,10 @@ function ReportsContent() {
     if (activeView === 'sales-by-category') {
       return {
         filename: 'sales-by-category-report',
-        headers: ['Category', 'Units', 'Revenue'],
+        headers: ['Category', 'Transactions', 'Revenue excluding VAT'],
         rows: displayCategoryRows.map((row) => [
           row.category,
-          row.qty.toString(),
+          row.transactions.toString(),
           row.revenue.toFixed(2),
         ]),
       };
@@ -2470,12 +2488,8 @@ function ReportsContent() {
                         settings.currency
                       ),
                       salePaymentStatus(sale),
-                      isCreditSale(sale)
-                        ? formatMoney(0, settings.currency)
-                        : formatMoney(sale.grandTotal, settings.currency),
-                      isCreditSale(sale)
-                        ? formatMoney(Number(sale.amountDue ?? sale.grandTotal), settings.currency)
-                        : formatMoney(0, settings.currency),
+                      formatMoney(saleCollectedAmount(sale), settings.currency),
+                      formatMoney(saleDueAmount(sale), settings.currency),
                     ])}
                 />
                 <ReportPanel title="Payment mix">
@@ -2539,12 +2553,8 @@ function ReportsContent() {
                   formatMoney(sale.discountTotal, settings.currency),
                   formatMoney(sale.taxAmount, settings.currency),
                   formatMoney(sale.grandTotal, settings.currency),
-                  isCreditSale(sale)
-                    ? formatMoney(0, settings.currency)
-                    : formatMoney(sale.grandTotal, settings.currency),
-                  isCreditSale(sale)
-                    ? formatMoney(Number(sale.amountDue ?? sale.grandTotal), settings.currency)
-                    : formatMoney(0, settings.currency),
+                  formatMoney(saleCollectedAmount(sale), settings.currency),
+                  formatMoney(saleDueAmount(sale), settings.currency),
                   sale.syncStatus,
                 ])}
               />
@@ -2587,8 +2597,8 @@ function ReportsContent() {
                 <ReportPanel title="Profit bridge">
                   <div className="space-y-3">
                     <SummaryLine
-                      label="Sales revenue"
-                      value={formatMoney(data.revenue, settings.currency)}
+                      label="Sales revenue (excluding VAT)"
+                      value={formatMoney(data.revenue - data.vatCollected, settings.currency)}
                     />
                     <SummaryLine
                       label="Credit due"
@@ -2617,7 +2627,7 @@ function ReportsContent() {
                 <ReportTable
                   title="Product profit"
                   subtitle="Profit contribution by sold product"
-                  headers={['Product', 'Units', 'Revenue', 'Profit', 'Margin']}
+                  headers={['Product', 'Stock units', 'Revenue excl. VAT', 'Profit', 'Margin']}
                   empty="No product profit yet."
                   rows={displayProductRows.map((product) => [
                     product.name,
@@ -3046,15 +3056,15 @@ function ReportsContent() {
                     <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       {[
                         [
-                          'Units sold',
+                          'Stock units sold',
                           sortedProductHistoryRows
-                            .reduce((sum, row) => sum + row.quantity, 0)
+                            .reduce((sum, row) => sum + row.quantity * row.unitsPerSale, 0)
                             .toString(),
                         ],
                         [
                           'Sales revenue',
                           formatMoney(
-                            sortedProductHistoryRows.reduce((sum, row) => sum + row.lineTotal, 0),
+                            sortedProductHistoryRows.reduce((sum, row) => sum + row.netRevenue, 0),
                             settings.currency
                           ),
                         ],
@@ -3087,7 +3097,7 @@ function ReportsContent() {
                         'Receipt',
                         'Cashier',
                         'Customer',
-                        'Qty',
+                        'Qty sold',
                         'Unit price',
                         'Discount',
                         'Line total',
@@ -3100,7 +3110,7 @@ function ReportsContent() {
                         row.transactionId,
                         row.cashier,
                         row.customerName || 'Walk-in Customer',
-                        row.quantity.toString(),
+                        `${row.quantity} ${row.saleUnit}`,
                         formatMoney(row.unitPrice, settings.currency),
                         `${row.discount.toFixed(2)}%`,
                         formatMoney(row.lineTotal, settings.currency),
@@ -3143,12 +3153,12 @@ function ReportsContent() {
             {activeView === 'sales-by-category' && (
               <ReportTable
                 title="Sales by category"
-                subtitle="Category sales performance"
-                headers={['Category', 'Units', 'Revenue']}
+                subtitle="Completed sale transactions and revenue excluding VAT"
+                headers={['Category', 'Transactions', 'Revenue excluding VAT']}
                 empty="No category sales recorded yet."
                 rows={displayCategoryRows.map((row) => [
                   row.category,
-                  row.qty.toString(),
+                  row.transactions.toString(),
                   formatMoney(row.revenue, settings.currency),
                 ])}
               />

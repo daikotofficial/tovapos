@@ -79,6 +79,7 @@ export interface SalesMetrics {
   voidedCount: number;
   revenue: number;
   grossProfit: number;
+  cogs: number;
   expenses: number;
   netProfit: number;
   receivables: number;
@@ -744,6 +745,7 @@ export async function loadSalesMetrics(
     (expense) => expense.status === 'recorded' && inRange(expense.incurredAt)
   );
   const topProducts = new Map<string, SalesMetrics['topProducts'][number]>();
+  let cogs = 0;
   completed.forEach((sale) => {
     sale.items.forEach((item) => {
       const current = topProducts.get(item.inventoryItemId) ?? {
@@ -753,11 +755,16 @@ export async function loadSalesMetrics(
         revenue: 0,
         profit: 0,
       };
-      const revenue = item.unitPrice * item.quantity * (1 - item.discount / 100);
-      current.qty += item.quantity;
+      const revenue = Math.max(
+        0,
+        Number(item.lineTotal ?? item.unitPrice * item.quantity * (1 - item.discount / 100)) -
+          (item.taxMode === 'inclusive' ? Number(item.taxAmount ?? 0) : 0)
+      );
+      const lineCost = Number(item.unitCost || 0) * item.quantity;
+      current.qty += item.quantity * Math.max(1, Number(item.unitsPerSale) || 1);
       current.revenue += revenue;
-      current.profit +=
-        (item.unitPrice * (1 - item.discount / 100) - item.unitCost) * item.quantity;
+      current.profit += revenue - lineCost;
+      cogs += lineCost;
       topProducts.set(item.inventoryItemId, current);
     });
   });
@@ -778,6 +785,7 @@ export async function loadSalesMetrics(
     voidedCount: sales.filter((sale) => sale.status === 'voided' && inRange(sale.timestamp)).length,
     revenue: completed.reduce((sum, sale) => sum + sale.grandTotal, 0),
     grossProfit,
+    cogs,
     expenses: expenseTotal,
     netProfit: grossProfit - expenseTotal,
     receivables: completed.reduce((sum, sale) => sum + Number(sale.amountDue ?? 0), 0),

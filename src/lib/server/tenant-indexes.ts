@@ -31,7 +31,13 @@ function saleProfit(items: Record<string, unknown>[]): number {
     const discount = number(item.discount, 'Sale item discount');
     if (discount > 100)
       throw new HttpError(400, 'Sale item discount is invalid', 'VALIDATION_ERROR');
-    return sum + (unitPrice * (1 - discount / 100) - unitCost) * quantity;
+    const lineRevenue = number(
+      item.lineTotal ?? unitPrice * quantity * (1 - discount / 100),
+      'Sale item total'
+    );
+    const inclusiveTax =
+      item.taxMode === 'inclusive' ? number(item.taxAmount ?? 0, 'Sale item tax') : 0;
+    return sum + lineRevenue - inclusiveTax - unitCost * quantity;
   }, 0);
 }
 
@@ -178,7 +184,9 @@ export async function upsertTenantSaleIndex(
         unitCost,
         discount,
         lineTotal,
-        (unitPrice * (1 - discount / 100) - unitCost) * quantity,
+        number(item.lineTotal ?? unitPrice * quantity * (1 - discount / 100), 'Sale item total') -
+          (item.taxMode === 'inclusive' ? number(item.taxAmount ?? 0, 'Sale item tax') : 0) -
+          unitCost * quantity,
         timestamp,
         JSON.stringify(item),
       ]

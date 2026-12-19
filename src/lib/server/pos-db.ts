@@ -297,12 +297,17 @@ export async function ensurePosSchema(): Promise<void> {
           coalesce(nullif(data->>'amountDue', '')::numeric, 0),
           coalesce((
             SELECT sum(
-              (
+              coalesce(
+                nullif(item->>'lineTotal', '')::numeric,
                 coalesce(nullif(item->>'unitPrice', '')::numeric, 0)
-                * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
-                - coalesce(nullif(item->>'unitCost', '')::numeric, 0)
+                  * coalesce(nullif(item->>'quantity', '')::numeric, 0)
+                  * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
               )
-              * coalesce(nullif(item->>'quantity', '')::numeric, 0)
+              - CASE WHEN lower(coalesce(item->>'taxMode', '')) = 'inclusive'
+                     THEN coalesce(nullif(item->>'taxAmount', '')::numeric, 0)
+                     ELSE 0 END
+              - coalesce(nullif(item->>'unitCost', '')::numeric, 0)
+                  * coalesce(nullif(item->>'quantity', '')::numeric, 0)
             )
             FROM jsonb_array_elements(coalesce(data->'items', '[]'::jsonb)) item
           ), 0),
@@ -365,11 +370,17 @@ export async function ensurePosSchema(): Promise<void> {
           coalesce(nullif(item->>'unitCost', '')::numeric, 0),
           coalesce(nullif(item->>'discount', '')::numeric, 0),
           coalesce(nullif(item->>'lineTotal', '')::numeric, 0),
-          (
+          coalesce(
+            nullif(item->>'lineTotal', '')::numeric,
             coalesce(nullif(item->>'unitPrice', '')::numeric, 0)
-            * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
-            - coalesce(nullif(item->>'unitCost', '')::numeric, 0)
-          ) * coalesce(nullif(item->>'quantity', '')::numeric, 0),
+              * coalesce(nullif(item->>'quantity', '')::numeric, 0)
+              * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
+          )
+          - CASE WHEN lower(coalesce(item->>'taxMode', '')) = 'inclusive'
+                 THEN coalesce(nullif(item->>'taxAmount', '')::numeric, 0)
+                 ELSE 0 END
+          - coalesce(nullif(item->>'unitCost', '')::numeric, 0)
+              * coalesce(nullif(item->>'quantity', '')::numeric, 0),
           coalesce(nullif(data->>'timestamp', '')::timestamptz, created_at),
           item
         FROM pos_records
@@ -463,10 +474,12 @@ function asArray(value: unknown): unknown[] {
 }
 
 function saleItemProfit(item: SaleItemRecord): number {
-  return (
-    (asNumber(item.unitPrice) * (1 - asNumber(item.discount) / 100) - asNumber(item.unitCost)) *
-    asNumber(item.quantity)
-  );
+  const quantity = asNumber(item.quantity);
+  const discountedLineTotal = Number.isFinite(Number(item.lineTotal))
+    ? asNumber(item.lineTotal)
+    : asNumber(item.unitPrice) * quantity * (1 - asNumber(item.discount) / 100);
+  const taxIncluded = item.taxMode === 'inclusive' ? asNumber(item.taxAmount) : 0;
+  return discountedLineTotal - taxIncluded - asNumber(item.unitCost) * quantity;
 }
 
 function saleProfit(record: SaleRecord): number {

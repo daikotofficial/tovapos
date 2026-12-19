@@ -476,7 +476,8 @@
   }
 
   .app-topbar {
-    box-shadow: 0 3px 10px rgb(15 23 42 / 0.035);
+    border-bottom: 2px solid #64748b !important;
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.09);
   }
 
   .app-footer {

@@ -59,13 +59,13 @@ type InventoryCursor = { name: string; id: string };
 // canonical tenant-records table. Reports must read both sources without
 // double-counting records that have already been indexed.
 const SALES_SOURCE_CTE = `
-WITH sale_rows AS (
+WITH sale_source_rows AS (
   SELECT tenant_id, id,
          coalesce(nullif(data->>'timestamp', '')::timestamptz, timestamp) AS timestamp,
          coalesce(nullif(data->>'cashier', ''), cashier) AS cashier,
          coalesce(nullif(lower(trim(data->>'status')), ''), nullif(lower(trim(status)), ''), 'completed') AS status,
          coalesce(nullif(data->>'grandTotal', '')::float8, grand_total) AS grand_total,
-         coalesce(nullif(data->>'grossProfit', '')::float8, gross_profit) AS gross_profit,
+         coalesce(nullif(data->>'grossProfit', '')::float8, gross_profit) AS stored_gross_profit,
          coalesce(nullif(data->>'amountDue', '')::float8, amount_due) AS amount_due,
          coalesce(nullif(data->>'taxAmount', '')::float8, tax_amount) AS tax_amount,
          coalesce(nullif(data->>'paymentMethod', ''), payment_method) AS payment_method,
@@ -78,7 +78,7 @@ WITH sale_rows AS (
          coalesce(records.data->>'cashier', '') AS cashier,
          coalesce(nullif(lower(trim(records.data->>'status')), ''), 'completed') AS status,
          coalesce(nullif(records.data->>'grandTotal', '')::float8, 0) AS grand_total,
-         coalesce(nullif(records.data->>'grossProfit', '')::float8, 0) AS gross_profit,
+         coalesce(nullif(records.data->>'grossProfit', '')::float8, 0) AS stored_gross_profit,
          coalesce(nullif(records.data->>'amountDue', '')::float8, 0) AS amount_due,
          coalesce(nullif(records.data->>'taxAmount', '')::float8, 0) AS tax_amount,
          coalesce(records.data->>'paymentMethod', '') AS payment_method,
@@ -92,7 +92,45 @@ WITH sale_rows AS (
       WHERE indexed.tenant_id = records.tenant_id
         AND indexed.id = records.record_id
     )
+), sale_rows AS (
+  SELECT source.*,
+         coalesce((
+           SELECT sum(
+             coalesce(
+               nullif(item->>'lineTotal', '')::numeric,
+               coalesce(nullif(item->>'unitPrice', '')::numeric, 0)
+                 * coalesce(nullif(item->>'quantity', '')::numeric, 0)
+                 * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
+             )
+             - CASE WHEN lower(coalesce(item->>'taxMode', '')) = 'inclusive'
+                    THEN coalesce(nullif(item->>'taxAmount', '')::numeric, 0)
+                    ELSE 0 END
+             - coalesce(nullif(item->>'unitCost', '')::numeric, 0)
+                 * coalesce(nullif(item->>'quantity', '')::numeric, 0)
+           )
+           FROM jsonb_array_elements(
+             CASE WHEN jsonb_typeof(source.data->'items') = 'array'
+                  THEN source.data->'items' ELSE '[]'::jsonb END
+           ) AS item
+         ), source.stored_gross_profit)::float8 AS gross_profit
+  FROM sale_source_rows source
 )`;
+
+const SALE_ITEM_QTY_SQL = `coalesce(nullif(item->>'quantity', '')::numeric, 0)`;
+const SALE_ITEM_UNITS_PER_SALE_SQL = `greatest(coalesce(nullif(item->>'unitsPerSale', '')::numeric, 1), 1)`;
+const SALE_ITEM_NET_REVENUE_SQL = `(
+  coalesce(
+    nullif(item->>'lineTotal', '')::numeric,
+    coalesce(nullif(item->>'unitPrice', '')::numeric, 0)
+      * ${SALE_ITEM_QTY_SQL}
+      * (1 - coalesce(nullif(item->>'discount', '')::numeric, 0) / 100)
+  )
+  - CASE WHEN lower(coalesce(item->>'taxMode', '')) = 'inclusive'
+         THEN coalesce(nullif(item->>'taxAmount', '')::numeric, 0)
+         ELSE 0 END
+)`;
+const SALE_ITEM_COST_SQL = `coalesce(nullif(item->>'unitCost', '')::numeric, 0) * ${SALE_ITEM_QTY_SQL}`;
+const SALE_ITEM_PROFIT_SQL = `(${SALE_ITEM_NET_REVENUE_SQL} - ${SALE_ITEM_COST_SQL})`;
 
 const READ_PERMISSIONS: Partial<Record<string, Permission[]>> = {
   inventory: [
@@ -1138,6 +1176,7 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
             OR quantity_before IS NULL
             OR quantity_delta IS NULL
             OR quantity_after IS NULL
+            OR abs(quantity_before + quantity_delta - quantity_after) > 0.000001
             OR (
               previous_quantity_after IS NOT NULL
               AND abs(previous_quantity_after - quantity_before) > 0.000001
@@ -1170,7 +1209,7 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
         coalesce(item->>'sku', '') AS sku,
         coalesce(inventory.data->>'unitOfMeasurement', 'unit') AS "stockUnit",
         coalesce(nullif(item->>'quantity', '')::float8, 0) AS quantity,
-        coalesce(item->>'saleUnit', 'piece') AS "saleUnit",
+        coalesce(nullif(item->>'saleUnit', ''), 'piece') AS "saleUnit",
         coalesce(nullif(item->>'unitsPerSale', '')::float8, 1) AS "unitsPerSale",
         CASE
           WHEN movement.record_id IS NULL THEN NULL
@@ -1179,7 +1218,10 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
         CASE
           WHEN movement.record_id IS NULL THEN 'missing'
           WHEN coalesce(movement_audit.has_chain_issue, false) THEN 'inconsistent'
-          WHEN nullif(movement.data->>'quantityBefore', '') IS NULL
+          WHEN coalesce(nullif(item->>'unitsPerSale', '')::float8, 1) < 1
+            OR coalesce(nullif(item->>'unitsPerSale', '')::float8, 1)
+              <> trunc(coalesce(nullif(item->>'unitsPerSale', '')::float8, 1))
+            OR nullif(movement.data->>'quantityBefore', '') IS NULL
             OR nullif(movement.data->>'quantityAfter', '') IS NULL
             OR nullif(movement.data->>'quantityDelta', '') IS NULL
             OR abs(coalesce(nullif(movement.data->>'quantityDelta', '')::float8, 0)
@@ -1198,7 +1240,9 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
         CASE WHEN coalesce(movement_audit.has_chain_issue, false)
           THEN NULL ELSE daily_balance.closing_stock END AS "closingStockForDay"
       FROM sale_rows sales
-      CROSS JOIN LATERAL jsonb_array_elements(coalesce(sales.data->'items', '[]'::jsonb)) AS item
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(sales.data->'items') = 'array' THEN sales.data->'items' ELSE '[]'::jsonb END
+      ) AS item
       LEFT JOIN pos_tenant_inventory inventory
         ON inventory.tenant_id = sales.tenant_id
        AND inventory.id = item->>'inventoryItemId'
@@ -1332,20 +1376,43 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
     const result = await getPosPool().query(
       `
       ${SALES_SOURCE_CTE},
-      customer_totals AS (
+      customer_totals_by_id AS (
+        SELECT data->>'customerId' AS customer_id,
+               coalesce(sum(grand_total) FILTER (WHERE status = 'completed'), 0)::float8 AS total_spend,
+               coalesce(sum(amount_due) FILTER (WHERE status = 'completed'), 0)::float8 AS credit_due
+        FROM sale_rows
+        WHERE tenant_id = $1 AND nullif(trim(data->>'customerId'), '') IS NOT NULL
+        GROUP BY data->>'customerId'
+      ), customer_totals_by_name AS (
         SELECT lower(regexp_replace(trim(customer_name), '\\s+', ' ', 'g')) AS customer_key,
                coalesce(sum(grand_total) FILTER (WHERE status = 'completed'), 0)::float8 AS total_spend,
                coalesce(sum(amount_due) FILTER (WHERE status = 'completed'), 0)::float8 AS credit_due
         FROM sale_rows
-        WHERE tenant_id = $1 AND nullif(trim(customer_name), '') IS NOT NULL
+        WHERE tenant_id = $1
+          AND nullif(trim(data->>'customerId'), '') IS NULL
+          AND nullif(trim(customer_name), '') IS NOT NULL
+          AND lower(regexp_replace(trim(customer_name), '\\s+', ' ', 'g')) <> 'walk-in customer'
         GROUP BY lower(regexp_replace(trim(customer_name), '\\s+', ' ', 'g'))
       )
       SELECT customers.data,
-             coalesce(customer_totals.total_spend, 0)::float8 AS total_spend,
-             coalesce(customer_totals.credit_due, 0)::float8 AS credit_due
+             (coalesce(customer_totals_by_id.total_spend, 0)
+               + coalesce(customer_totals_by_name.total_spend, 0))::float8 AS total_spend,
+             (coalesce(customer_totals_by_id.credit_due, 0)
+               + coalesce(customer_totals_by_name.credit_due, 0))::float8 AS credit_due
       FROM pos_tenant_records customers
-      LEFT JOIN customer_totals
-        ON customer_totals.customer_key = lower(regexp_replace(trim(customers.data->>'name'), '\\s+', ' ', 'g'))
+      LEFT JOIN customer_totals_by_id
+        ON customer_totals_by_id.customer_id = customers.record_id
+      LEFT JOIN customer_totals_by_name
+        ON customer_totals_by_name.customer_key = lower(regexp_replace(trim(customers.data->>'name'), '\\s+', ' ', 'g'))
+       AND NOT EXISTS (
+         SELECT 1
+         FROM pos_tenant_records duplicate_customer
+         WHERE duplicate_customer.tenant_id = customers.tenant_id
+           AND duplicate_customer.store_name = 'customers'
+           AND duplicate_customer.record_id <> customers.record_id
+           AND lower(regexp_replace(trim(duplicate_customer.data->>'name'), '\\s+', ' ', 'g')) =
+               lower(regexp_replace(trim(customers.data->>'name'), '\\s+', ' ', 'g'))
+       )
       WHERE customers.tenant_id = $1 AND customers.store_name = 'customers'
       ORDER BY lower(customers.data->>'name') ASC, customers.record_id ASC
       LIMIT $${values.length - 1} OFFSET $${values.length}
@@ -1364,23 +1431,25 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
   }
 
   if (report === 'sales-by-product') {
-    const itemWhere = ['items.tenant_id = $1', "sales.status = 'completed'"];
-    appendDateRange(params, 'items.sold_at', values, itemWhere);
+    const itemWhere = ['tenant_id = $1', "status = 'completed'"];
+    appendDateRange(params, 'timestamp', values, itemWhere);
     values.push(limit, offset);
     const result = await getPosPool().query(
       `
+      ${SALES_SOURCE_CTE}
       SELECT
-        items.inventory_item_id AS "inventoryItemId",
-        items.product_name AS name,
-        coalesce(sum(items.quantity), 0)::float8 AS qty,
-        coalesce(sum(items.line_total), 0)::float8 AS revenue,
-        coalesce(sum(items.gross_profit), 0)::float8 AS profit
-      FROM pos_tenant_sale_items items
-      JOIN pos_tenant_sales sales
-        ON sales.tenant_id = items.tenant_id AND sales.id = items.sale_id
+        item->>'inventoryItemId' AS "inventoryItemId",
+        coalesce(max(nullif(item->>'name', '')), '') AS name,
+        coalesce(sum(${SALE_ITEM_QTY_SQL} * ${SALE_ITEM_UNITS_PER_SALE_SQL}), 0)::float8 AS qty,
+        coalesce(sum(${SALE_ITEM_NET_REVENUE_SQL}), 0)::float8 AS revenue,
+        coalesce(sum(${SALE_ITEM_PROFIT_SQL}), 0)::float8 AS profit
+      FROM sale_rows
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(data->'items') = 'array' THEN data->'items' ELSE '[]'::jsonb END
+      ) AS item
       WHERE ${itemWhere.join(' AND ')}
-      GROUP BY items.inventory_item_id, items.product_name
-      ORDER BY revenue DESC, items.product_name ASC, items.inventory_item_id ASC
+      GROUP BY item->>'inventoryItemId'
+      ORDER BY revenue DESC, name ASC, "inventoryItemId" ASC
       LIMIT $${values.length - 1} OFFSET $${values.length}
       `,
       values
@@ -1421,14 +1490,19 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
         coalesce(item->>'name', '') AS "productName",
         coalesce(nullif(item->>'sku', ''), '') AS sku,
         coalesce(nullif(item->>'quantity', '')::float8, 0) AS quantity,
+        coalesce(nullif(item->>'saleUnit', ''), 'piece') AS "saleUnit",
+        ${SALE_ITEM_UNITS_PER_SALE_SQL}::float8 AS "unitsPerSale",
         coalesce(nullif(item->>'unitPrice', '')::float8, 0) AS "unitPrice",
         coalesce(nullif(item->>'discount', '')::float8, 0) AS discount,
         coalesce(nullif(item->>'taxAmount', '')::float8, 0) AS "taxAmount",
         coalesce(nullif(item->>'lineTotal', '')::float8, 0) AS "lineTotal",
+        ${SALE_ITEM_NET_REVENUE_SQL}::float8 AS "netRevenue",
         coalesce(nullif(item->>'unitCost', '')::float8, 0) AS "unitCost",
-        coalesce(nullif(item->>'grossProfit', '')::float8, 0) AS "grossProfit"
+        ${SALE_ITEM_PROFIT_SQL}::float8 AS "grossProfit"
       FROM sale_rows
-      CROSS JOIN LATERAL jsonb_array_elements(coalesce(data->'items', '[]'::jsonb)) AS item
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(data->'items') = 'array' THEN data->'items' ELSE '[]'::jsonb END
+      ) AS item
       WHERE ${itemWhere.join(' AND ')}
       ORDER BY timestamp DESC, id DESC, "itemId" ASC
       LIMIT $${values.length - 1} OFFSET $${values.length}
@@ -1439,10 +1513,13 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
       rows: result.rows.map((row) => ({
         ...row,
         quantity: Number(row.quantity ?? 0),
+        saleUnit: String(row.saleUnit ?? 'piece'),
+        unitsPerSale: Number(row.unitsPerSale ?? 1),
         unitPrice: Number(row.unitPrice ?? 0),
         discount: Number(row.discount ?? 0),
         taxAmount: Number(row.taxAmount ?? 0),
         lineTotal: Number(row.lineTotal ?? 0),
+        netRevenue: Number(row.netRevenue ?? row.lineTotal ?? 0),
         unitCost: authAllowsReportFinancials(auth, 'view-cost-price')
           ? Number(row.unitCost ?? 0)
           : 0,
@@ -1457,22 +1534,24 @@ async function getReportRows(request: NextRequest, auth: AuthContext) {
   }
 
   if (report === 'sales-by-category') {
-    const itemWhere = ['items.tenant_id = $1', "sales.status = 'completed'"];
-    appendDateRange(params, 'items.sold_at', values, itemWhere);
+    const itemWhere = ['tenant_id = $1', "status = 'completed'"];
+    appendDateRange(params, 'timestamp', values, itemWhere);
     values.push(limit, offset);
     const result = await getPosPool().query(
       `
+      ${SALES_SOURCE_CTE}
       SELECT
-        items.category,
-        coalesce(sum(items.quantity), 0)::float8 AS qty,
-        coalesce(sum(items.line_total), 0)::float8 AS revenue,
-        coalesce(sum(items.gross_profit), 0)::float8 AS profit
-      FROM pos_tenant_sale_items items
-      JOIN pos_tenant_sales sales
-        ON sales.tenant_id = items.tenant_id AND sales.id = items.sale_id
+        coalesce(nullif(item->>'category', ''), 'Uncategorized') AS category,
+        count(DISTINCT id)::bigint AS transactions,
+        coalesce(sum(${SALE_ITEM_NET_REVENUE_SQL}), 0)::float8 AS revenue,
+        coalesce(sum(${SALE_ITEM_PROFIT_SQL}), 0)::float8 AS profit
+      FROM sale_rows
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(data->'items') = 'array' THEN data->'items' ELSE '[]'::jsonb END
+      ) AS item
       WHERE ${itemWhere.join(' AND ')}
-      GROUP BY items.category
-      ORDER BY revenue DESC, items.category ASC
+      GROUP BY coalesce(nullif(item->>'category', ''), 'Uncategorized')
+      ORDER BY revenue DESC, category ASC
       LIMIT $${values.length - 1} OFFSET $${values.length}
       `,
       values
@@ -1564,6 +1643,7 @@ async function getSalesMetrics(request: NextRequest, auth: AuthContext) {
       count(*) FILTER (WHERE status = 'voided')::bigint AS voided_count,
       coalesce(sum(grand_total) FILTER (WHERE status = 'completed'), 0)::float8 AS revenue,
       coalesce(sum(gross_profit) FILTER (WHERE status = 'completed'), 0)::float8 AS gross_profit,
+      coalesce(sum(grand_total - tax_amount - gross_profit) FILTER (WHERE status = 'completed'), 0)::float8 AS cogs,
       coalesce(sum(amount_due) FILTER (WHERE status = 'completed'), 0)::float8 AS receivables,
       coalesce(sum(tax_amount) FILTER (WHERE status = 'completed'), 0)::float8 AS vat_collected,
       coalesce(sum(grand_total) FILTER (WHERE status = 'completed' AND payment_method = 'cash'), 0)::float8 AS cash_sales,
@@ -1604,22 +1684,24 @@ async function getSalesMetrics(request: NextRequest, auth: AuthContext) {
   );
 
   const topProductValues: unknown[] = [auth.tenantId];
-  const topProductWhere: string[] = ['items.tenant_id = $1', "sales.status = 'completed'"];
-  appendDateRange(params, 'items.sold_at', topProductValues, topProductWhere);
+  const topProductWhere: string[] = ['tenant_id = $1', "status = 'completed'"];
+  appendDateRange(params, 'timestamp', topProductValues, topProductWhere);
   const topProductRangeSql = `WHERE ${topProductWhere.join(' AND ')}`;
   const topProductsResult = await getPosPool().query(
     `
+    ${SALES_SOURCE_CTE}
     SELECT
-      items.inventory_item_id AS "inventoryItemId",
-      items.product_name AS name,
-      coalesce(sum(items.quantity), 0)::float8 AS qty,
-      coalesce(sum(items.line_total), 0)::float8 AS revenue,
-      coalesce(sum(items.gross_profit), 0)::float8 AS profit
-    FROM pos_tenant_sale_items items
-    JOIN pos_tenant_sales sales
-      ON sales.tenant_id = items.tenant_id AND sales.id = items.sale_id
+      item->>'inventoryItemId' AS "inventoryItemId",
+      coalesce(max(nullif(item->>'name', '')), '') AS name,
+      coalesce(sum(${SALE_ITEM_QTY_SQL} * ${SALE_ITEM_UNITS_PER_SALE_SQL}), 0)::float8 AS qty,
+      coalesce(sum(${SALE_ITEM_NET_REVENUE_SQL}), 0)::float8 AS revenue,
+      coalesce(sum(${SALE_ITEM_PROFIT_SQL}), 0)::float8 AS profit
+    FROM sale_rows
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(data->'items') = 'array' THEN data->'items' ELSE '[]'::jsonb END
+    ) AS item
     ${topProductRangeSql}
-    GROUP BY items.inventory_item_id, items.product_name
+    GROUP BY item->>'inventoryItemId'
     ORDER BY revenue DESC
     LIMIT 10
     `,
@@ -1637,6 +1719,7 @@ async function getSalesMetrics(request: NextRequest, auth: AuthContext) {
     voidedCount: Number(sales.voided_count ?? 0),
     revenue: Number(sales.revenue ?? 0),
     grossProfit,
+    cogs: authAllowsReportFinancials(auth, 'view-cost-price') ? Number(sales.cogs ?? 0) : 0,
     expenses: canViewExpenses ? expenses : 0,
     netProfit: canViewProfit && canViewExpenses ? grossProfit - expenses : 0,
     receivables: Number(sales.receivables ?? 0),
