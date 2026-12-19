@@ -27,12 +27,27 @@ function formatReceiptTimestamp(value: string): string {
 
 function buildThermalReceiptText(sale: SaleTransaction, _currency: string, businessName: string, businessAddress: string | undefined, businessPhone: string | undefined, receiptFooter: string, taxLabel: string) {
   const width = 48;
-  const money = (value: number) => formatMoney(Number(value) || 0, 'NGN');
+  // ESC/POS printers commonly use a legacy single-byte code page. Sending the
+  // Naira glyph as UTF-8 raw bytes makes many models print unrelated CJK glyphs.
+  // Use the ASCII currency code on thermal output so every printer can render it.
+  const money = (value: number) => {
+    const amount = Number(value) || 0;
+    const digits = new Intl.NumberFormat('en-NG', {
+      minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+    return `NGN ${digits}`;
+  };
   const lines: string[] = [];
   const boldOn = '\u001bE\u0001';
   const boldOff = '\u001bE\u0000';
   const center = (value: string, bold = false) => { const text = value.slice(0, width); const line = ' '.repeat(Math.max(0, Math.floor((width - text.length) / 2))) + text; lines.push(bold ? boldOn + line + boldOff : line); };
-  const row = (label: string, value: string, bold = false) => { const safeValue = value.slice(0, width); const line = label.slice(0, Math.max(0, width - safeValue.length)).padEnd(Math.max(0, width - safeValue.length)) + safeValue; lines.push(bold ? boldOn + line + boldOff : line); };
+  const row = (label: string, value: string, bold = false) => {
+    const safeValue = value.slice(0, width);
+    const labelWidth = Math.max(0, width - safeValue.length);
+    const line = label.slice(0, labelWidth).padEnd(labelWidth) + safeValue;
+    lines.push(bold ? boldOn + line + boldOff : line);
+  };
   const wrap = (value: string) => { const words = value.trim().split(/\s+/).filter(Boolean); const wrapped: string[] = []; let current = ''; words.forEach((word) => { if (!current) current = word.slice(0, width); else if (current.length + 1 + word.length <= width) current += ' ' + word; else { wrapped.push(current); current = word.slice(0, width); } }); if (current) wrapped.push(current); return wrapped.length ? wrapped : ['']; };
   const timestamp = (() => {
     const parsed = Date.parse(sale.timestamp);
@@ -66,40 +81,38 @@ function buildThermalReceiptText(sale: SaleTransaction, _currency: string, busin
       });
   }
   lines.push('-'.repeat(width));
-  const descriptionWidth = 22;
-  const quantityWidth = 4;
-  const priceWidth = 9;
-  const totalWidth = 10;
-  const tableDivider =
-    '-'.repeat(descriptionWidth) + '+' +
-    '-'.repeat(quantityWidth) + '+' +
-    '-'.repeat(priceWidth) + '+' +
-    '-'.repeat(totalWidth);
-  const tableLine = (description: string, quantity = '', price = '', total = '') =>
-    description.slice(0, descriptionWidth).padEnd(descriptionWidth) + '|' +
-    quantity.slice(0, quantityWidth).padStart(quantityWidth) + '|' +
-    price.slice(0, priceWidth).padStart(priceWidth) + '|' +
-    total.slice(0, totalWidth).padStart(totalWidth);
-  lines.push(boldOn + tableLine('Description', 'Qty', 'Price', 'Total') + boldOff);
-  lines.push(tableDivider);
+  const wrapToWidth = (value: string, lineWidth: number) => {
+    const words = value.trim().split(/\s+/).filter(Boolean);
+    const wrapped: string[] = [];
+    let current = '';
+    for (const word of words) {
+      if (!current) {
+        current = word;
+      } else if (current.length + word.length + 1 <= lineWidth) {
+        current += ` ${word}`;
+      } else {
+        wrapped.push(current);
+        current = word;
+      }
+    }
+    if (current) wrapped.push(current);
+    return wrapped.flatMap((line) => {
+      if (line.length <= lineWidth) return [line];
+      const pieces: string[] = [];
+      for (let index = 0; index < line.length; index += lineWidth) pieces.push(line.slice(index, index + lineWidth));
+      return pieces;
+    });
+  };
+  center('ITEMS', true);
+  lines.push('-'.repeat(width));
   sale.items.forEach((item) => {
     const unit = item.saleUnit && item.saleUnit !== 'piece' ? ' (' + item.saleUnit + ')' : '';
     const name = item.name + unit;
     const price = money(item.unitPrice);
     const total = money(item.unitPrice * item.quantity * (1 - item.discount / 100));
-    let remaining = name;
-    let first = true;
-    do {
-      const part = remaining.slice(0, descriptionWidth);
-      remaining = remaining.slice(descriptionWidth).trimStart();
-      lines.push(
-        first
-          ? tableLine(part, String(item.quantity), price, total)
-          : tableLine(part)
-      );
-      first = false;
-    } while (remaining);
-    lines.push(tableDivider);
+    wrapToWidth(name, width).forEach((part) => lines.push(part));
+    row(`${item.quantity} x ${price}`, total, true);
+    lines.push('-'.repeat(width));
   });
   row('Subtotal', money(sale.subtotal));
   if (sale.discountTotal > 0) row('Discount', '-' + money(sale.discountTotal));
