@@ -521,7 +521,15 @@ async function loadCompleteCashierReportRows(input: {
 }
 
 function csvEscape(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
+  const numericCell = /^-?\d+(?:\.\d+)?$/.test(value.trim());
+  const spreadsheetSafeValue =
+    /^[\t\r\n ]*[=+\-@]/.test(value) && !numericCell ? `'${value}` : value;
+  return `"${spreadsheetSafeValue.replace(/"/g, '""')}"`;
+}
+
+function spreadsheetSafeText(value: string): string {
+  const numericCell = /^-?\d+(?:\.\d+)?$/.test(value.trim());
+  return /^[\t\r\n ]*[=+\-@]/.test(value) && !numericCell ? `'${value}` : value;
 }
 
 function htmlEscape(value: string): string {
@@ -534,7 +542,11 @@ function htmlEscape(value: string): string {
 
 function pdfEscape(value: string): string {
   return value
-    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/₦/g, 'NGN ')
+    .replace(/[–—]/g, '-')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '?')
     .replace(/\\/g, '\\\\')
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)');
@@ -549,13 +561,34 @@ function downloadTextFile(filename: string, content: string, type: string): void
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function truncatePdfText(value: string, maxChars: number): string {
-  if (value.length <= maxChars) return value;
-  if (maxChars <= 3) return value.slice(0, maxChars);
-  return `${value.slice(0, maxChars - 3)}...`;
+function wrapPdfText(value: string, maxChars: number): string[] {
+  const words = String(value).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let line = '';
+  for (const sourceWord of words) {
+    let word = sourceWord;
+    while (word.length > maxChars) {
+      if (line) {
+        lines.push(line);
+        line = '';
+      }
+      lines.push(word.slice(0, maxChars));
+      word = word.slice(maxChars);
+    }
+    if (!word) continue;
+    if (line && `${line} ${word}`.length > maxChars) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
 }
 
 function pdfText(
@@ -581,6 +614,7 @@ function downloadPdfFile({
   businessName,
   title,
   rangeLabel,
+  currency,
   generatedAt,
   headers,
   rows,
@@ -589,6 +623,7 @@ function downloadPdfFile({
   businessName: string;
   title: string;
   rangeLabel: string;
+  currency: string;
   generatedAt: string;
   headers: string[];
   rows: string[][];
@@ -597,17 +632,78 @@ function downloadPdfFile({
   const pageHeight = 595;
   const margin = 28;
   const tableWidth = pageWidth - margin * 2;
-  const rowHeight = 20;
-  const tableTop = 438;
+  const tableTop = 462;
+  const headerHeight = 34;
+  const tableBottom = 48;
+  const bodyFontSize = 7.2;
+  const headerFontSize = 7.4;
+  const bodyLineHeight = 9.5;
+  const cellPadding = 5;
+  const maxColumnsPerPage = 8;
+  const repeatedIdentityColumns = Math.min(2, headers.length);
   const footerY = 24;
-  const fontSize = headers.length > 11 ? 5.8 : headers.length > 8 ? 6.6 : 7.5;
-  const colWidth = tableWidth / Math.max(1, headers.length);
-  const maxChars = Math.max(5, Math.floor((colWidth - 8) / (fontSize * 0.48)));
-  const rowsPerPage = Math.max(1, Math.floor((tableTop - 54) / rowHeight) - 1);
-  const rowPages = Array.from(
-    { length: Math.max(1, Math.ceil(rows.length / rowsPerPage)) },
-    (_, index) => rows.slice(index * rowsPerPage, (index + 1) * rowsPerPage)
-  );
+  const groups: number[][] = [];
+  if (headers.length <= maxColumnsPerPage) {
+    groups.push(headers.map((_, index) => index));
+  } else {
+    groups.push(Array.from({ length: maxColumnsPerPage }, (_, index) => index));
+    const remainingColumns = maxColumnsPerPage - repeatedIdentityColumns;
+    for (let start = maxColumnsPerPage; start < headers.length; start += remainingColumns) {
+      groups.push([
+        ...Array.from({ length: repeatedIdentityColumns }, (_, index) => index),
+        ...Array.from(
+          { length: Math.min(remainingColumns, headers.length - start) },
+          (_, index) => start + index
+        ),
+      ]);
+    }
+  }
+  const columnWeight = (header: string) => {
+    const value = header.toLowerCase();
+    if (/product|customer|supplier|cashier|reason|address|description|item/.test(value))
+      return 1.45;
+    if (/date|time|receipt|reference|operation/.test(value)) return 1.2;
+    if (/opening|closing|quantity|stock units|line total|credit due/.test(value)) return 1.15;
+    return 1;
+  };
+  const groupPages = groups.flatMap((columns) => {
+    const weights = columns.map((index) => columnWeight(headers[index]));
+    const weightTotal = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+    const widths = weights.map((weight) => (tableWidth * weight) / weightTotal);
+    const maxCharsByColumn = widths.map((width) =>
+      Math.max(8, Math.floor((width - cellPadding * 2) / (bodyFontSize * 0.5)))
+    );
+    const headerLines = columns.map((index, columnIndex) =>
+      wrapPdfText(headers[index], Math.max(8, Math.floor((widths[columnIndex] - 10) / 4.1)))
+    );
+    const visibleRows = rows.map((row) => {
+      const lines = columns.map((index, columnIndex) =>
+        wrapPdfText(row[index] ?? '', maxCharsByColumn[columnIndex])
+      );
+      return {
+        lines,
+        height: Math.max(
+          20,
+          Math.max(...lines.map((cellLines) => cellLines.length)) * bodyLineHeight + 8
+        ),
+      };
+    });
+    const availableBodyHeight = tableTop - headerHeight - tableBottom;
+    const pages: (typeof visibleRows)[] = [];
+    let currentPage: (typeof visibleRows)[number][] = [];
+    let usedHeight = 0;
+    for (const row of visibleRows) {
+      if (currentPage.length > 0 && usedHeight + row.height > availableBodyHeight) {
+        pages.push(currentPage);
+        currentPage = [];
+        usedHeight = 0;
+      }
+      currentPage.push(row);
+      usedHeight += row.height;
+    }
+    if (currentPage.length > 0 || visibleRows.length === 0) pages.push(currentPage);
+    return pages.map((pageRows) => ({ columns, widths, headerLines, pageRows }));
+  });
   const objects: string[] = [];
   const addObject = (body: string) => {
     objects.push(body);
@@ -619,16 +715,35 @@ function downloadPdfFile({
   const pageIds: number[] = [];
   const contentIds: number[] = [];
 
-  rowPages.forEach((pageRows, pageIndex) => {
+  groupPages.forEach(({ columns, widths, headerLines, pageRows }, pageIndex) => {
     const commands: string[] = [
       '0.99 1 0.99 rg',
       `0 0 ${pageWidth} ${pageHeight} re f`,
       pdfText(businessName || 'TOVAPOS', margin, 558, 'F2', 17, '0.02 0.08 0.07'),
       pdfText(title, margin, 535, 'F2', 12, '0.05 0.24 0.21'),
       pdfText(`Range: ${rangeLabel}`, margin, 516, 'F1', 8, '0.28 0.35 0.33'),
-      pdfText(`Generated: ${generatedAt}`, margin + 210, 516, 'F1', 8, '0.28 0.35 0.33'),
+      pdfText(`Currency: ${currency}`, margin, 482, 'F1', 7, '0.38 0.45 0.43'),
       pdfText(
-        `Page ${pageIndex + 1} of ${rowPages.length}`,
+        columns.length > repeatedIdentityColumns && columns[2] > repeatedIdentityColumns
+          ? `Columns ${columns[2] + 1}-${columns[columns.length - 1] + 1} of ${headers.length} (Receipt and Date repeated)`
+          : `Columns ${columns[0] + 1}-${columns[columns.length - 1] + 1} of ${headers.length}`,
+        margin,
+        497,
+        'F1',
+        7,
+        '0.38 0.45 0.43'
+      ),
+      pdfText(`Records: ${rows.length}`, pageWidth - margin - 105, 497, 'F1', 7, '0.38 0.45 0.43'),
+      pdfText(
+        `Generated: ${generatedAt}`,
+        pageWidth - margin - 190,
+        516,
+        'F1',
+        8,
+        '0.28 0.35 0.33'
+      ),
+      pdfText(
+        `Page ${pageIndex + 1} of ${groupPages.length}`,
         pageWidth - margin - 72,
         footerY,
         'F1',
@@ -639,54 +754,78 @@ function downloadPdfFile({
     ];
 
     const drawCell = (
-      value: string,
-      colIndex: number,
+      lines: string[],
+      x: number,
       y: number,
+      width: number,
+      height: number,
       fill: string,
       isHeader = false
     ) => {
-      const x = margin + colIndex * colWidth;
       commands.push(fill);
       commands.push(
-        `${x.toFixed(2)} ${(y - rowHeight).toFixed(2)} ${colWidth.toFixed(2)} ${rowHeight} re f`
+        `${x.toFixed(2)} ${(y - height).toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re f`
       );
       commands.push('0.78 0.86 0.83 RG');
       commands.push(
-        `${x.toFixed(2)} ${(y - rowHeight).toFixed(2)} ${colWidth.toFixed(2)} ${rowHeight} re S`
+        `${x.toFixed(2)} ${(y - height).toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re S`
       );
-      commands.push(
-        pdfText(
-          truncatePdfText(String(value), maxChars),
-          x + 4,
-          y - 13,
-          isHeader ? 'F2' : 'F1',
-          fontSize,
-          isHeader ? '1 1 1' : '0.07 0.12 0.11'
-        )
-      );
+      const font = isHeader ? 'F2' : 'F1';
+      const size = isHeader ? headerFontSize : bodyFontSize;
+      const lineHeight = isHeader ? 9 : bodyLineHeight;
+      const firstBaseline = y - Math.max(9, (height - lines.length * lineHeight) / 2) - size;
+      lines.forEach((line, lineIndex) => {
+        commands.push(
+          pdfText(
+            line,
+            x + cellPadding,
+            firstBaseline - lineIndex * lineHeight,
+            font,
+            size,
+            isHeader ? '1 1 1' : '0.07 0.12 0.11'
+          )
+        );
+      });
     };
 
-    headers.forEach((header, colIndex) =>
-      drawCell(header, colIndex, tableTop, '0.05 0.58 0.52 rg', true)
-    );
-    pageRows.forEach((row, rowIndex) => {
-      const y = tableTop - rowHeight * (rowIndex + 1);
-      headers.forEach((_, colIndex) =>
-        drawCell(
-          row[colIndex] ?? '',
-          colIndex,
-          y,
-          rowIndex % 2 === 0 ? '1 1 1 rg' : '0.96 0.98 0.97 rg'
-        )
+    let x = margin;
+    columns.forEach((_, columnIndex) => {
+      drawCell(
+        headerLines[columnIndex],
+        x,
+        tableTop,
+        widths[columnIndex],
+        headerHeight,
+        '0.05 0.45 0.42 rg',
+        true
       );
+      x += widths[columnIndex];
+    });
+    let y = tableTop - headerHeight;
+    pageRows.forEach(({ lines, height }, rowIndex) => {
+      x = margin;
+      columns.forEach((_, columnIndex) => {
+        drawCell(
+          lines[columnIndex],
+          x,
+          y,
+          widths[columnIndex],
+          height,
+          rowIndex % 2 === 0 ? '1 1 1 rg' : '0.96 0.98 0.97 rg'
+        );
+        x += widths[columnIndex];
+      });
+      y -= height;
     });
 
     if (rows.length === 0) {
       commands.push('1 1 1 rg');
-      commands.push(`${margin} ${tableTop - rowHeight * 3} ${tableWidth} ${rowHeight * 2} re f`);
+      commands.push(`${margin} ${tableTop - headerHeight - 40} ${tableWidth} 32 re f`);
       commands.push('0.78 0.86 0.83 RG');
-      commands.push(`${margin} ${tableTop - rowHeight * 3} ${tableWidth} ${rowHeight * 2} re S`);
-      commands.push(pdfText('No records for this report.', margin + 10, tableTop - 50, 'F1', 9));
+      commands.push(`${margin} ${tableTop - headerHeight - 40} ${tableWidth} 32 re S`);
+      commands.push(
+        pdfText('No records for this report.', margin + 10, tableTop - headerHeight - 21, 'F1', 9)
+      );
     }
 
     const text = commands.join('\n');
@@ -695,7 +834,7 @@ function downloadPdfFile({
     pageIds.push(0);
   });
 
-  const pagesId = objects.length + rowPages.length + 1;
+  const pagesId = objects.length + groupPages.length + 1;
   contentIds.forEach((contentId, index) => {
     pageIds[index] = addObject(
       `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${fontId} 0 R /F2 ${boldFontId} 0 R >> >> /Contents ${contentId} 0 R >>`
@@ -769,7 +908,9 @@ function ReportsContent() {
   const [inventoryMetrics, setInventoryMetrics] = useState<InventoryMetrics | null>(null);
   const [serverReportRows, setServerReportRows] = useState<Record<string, unknown[]>>({});
   const [serverReportKeys, setServerReportKeys] = useState<Record<string, string>>({});
-  const [serverReportsLoading, setServerReportsLoading] = useState(false);
+  const [serverReportsLoading, setServerReportsLoading] = useState(true);
+  const [serverMetricsLoading, setServerMetricsLoading] = useState(true);
+  const [serverMetricsError, setServerMetricsError] = useState<string | null>(null);
   const [cashierDetailLoading, setCashierDetailLoading] = useState(false);
   const [serverReportError, setServerReportError] = useState<string | null>(null);
   const [cashierDetailError, setCashierDetailError] = useState<string | null>(null);
@@ -898,6 +1039,8 @@ function ReportsContent() {
   useEffect(() => {
     let cancelled = false;
     async function loadServerMetrics() {
+      setServerMetricsLoading(true);
+      setServerMetricsError(null);
       try {
         const [nextSalesMetrics, nextInventoryMetrics] = await Promise.all([
           loadSalesMetrics({
@@ -911,7 +1054,14 @@ function ReportsContent() {
         setSalesMetrics(nextSalesMetrics);
         setInventoryMetrics(nextInventoryMetrics);
       } catch (error) {
-        if (!cancelled) console.error('Failed to load report metrics', error);
+        if (!cancelled) {
+          console.error('Failed to load report metrics', error);
+          setServerMetricsError(
+            'The complete report totals could not be verified against the server.'
+          );
+        }
+      } finally {
+        if (!cancelled) setServerMetricsLoading(false);
       }
     }
     void loadServerMetrics();
@@ -1488,6 +1638,9 @@ function ReportsContent() {
     setCashierDetailLoading(draftCashierId !== 'all');
     setCashierDetailError(null);
     setCashierDiagnostics(null);
+    setServerReportsLoading(true);
+    setServerMetricsLoading(true);
+    setServerReportError(null);
     setRange({ ...draftRange, preset: 'custom' });
     setCashierId(draftCashierId);
     setCashierName(draftCashierName);
@@ -1555,7 +1708,7 @@ function ReportsContent() {
       if (cashierId !== 'all') {
         return {
           filename: 'cashier-sales-detail-report',
-          headers: ['Date', 'Receipt', 'Item', 'Qty', 'Unit Price', 'Line Total', 'Payment'],
+          headers: ['Date (WAT)', 'Receipt', 'Item', 'Qty', 'Unit Price', 'Line Total', 'Payment'],
           rows: cashierDetailItemRows.map(({ sale, item, isFirstReceiptRow }) => [
             formatReportTimestamp(sale.timestamp),
             sale.transactionId,
@@ -1586,7 +1739,7 @@ function ReportsContent() {
         filename: 'sales-report',
         headers: [
           'Receipt',
-          'Date',
+          'Date (WAT)',
           'Customer',
           'Cashier',
           'Items',
@@ -1602,7 +1755,7 @@ function ReportsContent() {
         ],
         rows: displaySalesRows.map((sale) => [
           sale.transactionId,
-          new Date(sale.timestamp).toLocaleString(),
+          formatReportTimestamp(sale.timestamp),
           sale.customerName ?? 'Walk-in Customer',
           sale.cashier,
           sale.items.reduce((sum, item) => sum + item.quantity, 0).toString(),
@@ -1624,7 +1777,7 @@ function ReportsContent() {
         filename: 'credit-sales-report',
         headers: [
           'Receipt',
-          'Date',
+          'Date (WAT)',
           'Customer',
           'Items',
           'Total',
@@ -1636,7 +1789,7 @@ function ReportsContent() {
         ],
         rows: displayCreditSalesRows.map((sale) => [
           sale.transactionId,
-          new Date(sale.timestamp).toLocaleString(),
+          formatReportTimestamp(sale.timestamp),
           sale.customerName ?? 'Walk-in Customer',
           sale.items.reduce((sum, item) => sum + item.quantity, 0).toString(),
           sale.grandTotal.toFixed(2),
@@ -1653,7 +1806,7 @@ function ReportsContent() {
       return {
         filename: 'product-history-report',
         headers: [
-          'Date',
+          'Date (WAT)',
           'Receipt',
           'Product',
           'SKU',
@@ -1744,7 +1897,7 @@ function ReportsContent() {
     if (activeView === 'expenses') {
       return {
         filename: 'expense-report',
-        headers: ['Expense', 'Category', 'Date', 'Method', 'Recorded By', 'Amount'],
+        headers: ['Expense', 'Category', 'Date (WAT)', 'Method', 'Recorded By', 'Amount'],
         rows: displayExpenseRows.map((expense) => [
           expense.title,
           expense.category,
@@ -1805,7 +1958,7 @@ function ReportsContent() {
           'Sync',
         ],
         rows: displayStockMovementRows.map((movement) => [
-          new Date(movement.createdAt).toLocaleString(),
+          formatReportTimestamp(movement.createdAt),
           movement.productName,
           movement.sku,
           movement.batchLot,
@@ -1944,11 +2097,11 @@ function ReportsContent() {
       const reportRows = activeView === 'refunds' ? displayRefundRows : displayVoidedRows;
       return {
         filename: `${activeView}-sales-report`,
-        headers: ['Receipt', 'Customer', 'Date', 'Total'],
+        headers: ['Receipt', 'Customer', 'Date (WAT)', 'Total'],
         rows: reportRows.map((sale) => [
           sale.transactionId,
           sale.customerName ?? 'Walk-in Customer',
-          new Date(sale.timestamp).toLocaleString(),
+          formatReportTimestamp(sale.timestamp),
           sale.grandTotal.toFixed(2),
         ]),
       };
@@ -1958,7 +2111,7 @@ function ReportsContent() {
       const auditRows = hasServerRows('audit') ? serverReportRows.audit : [];
       return {
         filename: 'audit-report',
-        headers: ['Created', 'Entity', 'Record', 'Action', 'Performed By', 'Operation'],
+        headers: ['Created (WAT)', 'Entity', 'Record', 'Action', 'Performed By', 'Operation'],
         rows: auditRows.map((item) => {
           const row = item as {
             createdAt?: string;
@@ -1970,7 +2123,7 @@ function ReportsContent() {
             operationId?: string;
           };
           return [
-            row.createdAt ? new Date(row.createdAt).toLocaleString() : '-',
+            row.createdAt ? formatReportTimestamp(row.createdAt) : '-',
             row.entityType ?? '-',
             row.entityId ?? '-',
             row.action ?? '-',
@@ -2045,6 +2198,50 @@ function ReportsContent() {
       toast.error('Reconnect before exporting so the report can be verified against the server.');
       return;
     }
+    if (activeView === 'sales-by-product' && !selectedProduct) {
+      toast.error('Select a product before exporting its sales history.');
+      return;
+    }
+    const requiredReports: Record<string, string[]> = {
+      overview: ['sales', 'payment-methods'],
+      sales: ['sales'],
+      'sales-by-cashier': [cashierId === 'all' ? 'sales-by-cashier' : 'sales-by-cashier-detail'],
+      'sales-by-product': selectedProduct ? ['product-sales-history'] : [],
+      'sales-by-category': ['sales-by-category'],
+      'payment-methods': ['payment-methods'],
+      'credit-sales': ['credit-sales'],
+      profit: ['sales-by-product'],
+      expenses: ['expenses'],
+      inventory: ['inventory'],
+      'low-stock': ['inventory'],
+      expiring: ['inventory'],
+      expired: ['inventory'],
+      'stock-ledger': ['stock-ledger'],
+      'sales-stock-balance': ['sales-stock-balance'],
+      'warehouse-ledger': ['warehouse-ledger'],
+      customers: ['customers'],
+      suppliers: ['suppliers'],
+      vat: ['vat', 'input-vat'],
+      discounts: ['sales'],
+      refunds: ['refunds'],
+      voided: ['voided'],
+      'cashier-closing': ['sales-shifts'],
+      audit: ['audit'],
+    };
+    const needsMetrics = ['overview', 'profit', 'end-of-day'].includes(activeView);
+    const reportRowsReady = (requiredReports[activeView] ?? []).every((report) =>
+      report === 'product-sales-history' && selectedProduct
+        ? hasServerRows(report, selectedProduct.id)
+        : hasServerRows(report)
+    );
+    if (serverReportsLoading || !reportRowsReady || (needsMetrics && serverMetricsLoading)) {
+      toast.error('This report is still loading. Try the export again when it is ready.');
+      return;
+    }
+    if (serverReportError || (needsMetrics && serverMetricsError)) {
+      toast.error('The complete report could not be verified. No export was created.');
+      return;
+    }
     let exportRows = exportTable.rows;
     if (activeView === 'inventory') {
       try {
@@ -2099,20 +2296,52 @@ function ReportsContent() {
     const activeReport = reports.find((report) => report.id === activeView);
     const reportLabel = activeReport?.label ?? activeView;
     const reportTitle = `${reportLabel} Report`;
-    const generatedAt = new Date().toLocaleString();
+    const generatedAt = formatReportTimestamp(new Date().toISOString());
+    const currentSnapshotReport = [
+      'inventory',
+      'low-stock',
+      'expiring',
+      'expired',
+      'customers',
+      'suppliers',
+    ].includes(activeView);
     const categorySuffix =
       activeView === 'inventory' && inventoryCategory !== 'all'
         ? `-${inventoryCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
         : '';
-    const baseName = `${exportTable.filename}${categorySuffix}-${range.from || 'all'}-${range.to || 'today'}`;
-    const exportScopeLabel =
+    const rangeFilePart = currentSnapshotReport
+      ? 'current-snapshot'
+      : `${range.from || 'all'}-${range.to || 'today'}`;
+    const safeRangeFilePart = rangeFilePart.replace(/[^a-z0-9-]+/gi, '-').replace(/-+/g, '-');
+    const baseName = `${exportTable.filename}${categorySuffix}-${safeRangeFilePart}`;
+    const scopeDetails = [
+      currentSnapshotReport ? 'Current snapshot (not date-filtered)' : rangeLabel,
       activeView === 'inventory' && inventoryCategory !== 'all'
-        ? `${rangeLabel} · Category: ${inventoryCategory}`
-        : rangeLabel;
+        ? `Category: ${inventoryCategory}`
+        : '',
+      activeView === 'sales-stock-balance' && stockReportProductFilter.trim()
+        ? `Product/SKU contains: ${stockReportProductFilter.trim()}`
+        : '',
+      activeView === 'sales-stock-balance' && stockReportCustomerFilter.trim()
+        ? `Customer contains: ${stockReportCustomerFilter.trim()}`
+        : '',
+      activeView === 'sales-by-product' && selectedProduct
+        ? `Product: ${selectedProduct.name} (${selectedProduct.sku})`
+        : '',
+      activeView === 'warehouse-ledger' && warehouseType !== 'all'
+        ? `Movement type: ${warehouseType}`
+        : '',
+      activeView === 'warehouse-ledger' && warehouseLocationId !== 'all'
+        ? `Location: ${warehouseLocations.find((location) => location.id === warehouseLocationId)?.name ?? warehouseLocationId}`
+        : '',
+    ].filter(Boolean);
+    const exportScopeLabel = scopeDetails.join(' · ');
     const metadataRows = [
       ['Organization', settings.businessName || 'TOVAPOS'],
       ['Report', reportTitle],
       ['Range', exportScopeLabel],
+      ['Currency', settings.currency],
+      ['Records', exportRows.length.toString()],
       ...(activeView === 'sales-by-cashier'
         ? [['Cashier', selectedCashierName ?? 'All cashiers']]
         : []),
@@ -2147,21 +2376,24 @@ function ReportsContent() {
         h1{font-size:20px;margin:0}
         h2{font-size:15px;margin:4px 0 14px;color:#0d9488}
         .meta{margin:0 0 14px;font-size:12px;color:#485653}
-        table{border-collapse:collapse;width:100%}
+        table{border-collapse:collapse;width:100%;table-layout:auto}
         th{background:#0d9488;color:#fff;font-weight:700}
-        th,td{border:1px solid #b8c7c3;padding:7px 8px;font-size:12px;vertical-align:top}
+        th,td{border:1px solid #b8c7c3;padding:7px 8px;font-size:12px;vertical-align:top;white-space:normal;overflow-wrap:anywhere}
         tr:nth-child(even) td{background:#f6faf9}
       </style></head><body>
         <h1>${htmlEscape(settings.businessName || 'TOVAPOS')}</h1>
         <h2>${htmlEscape(reportTitle)}</h2>
-        <p class="meta">Range: ${htmlEscape(exportScopeLabel)} &nbsp; | &nbsp; Generated: ${htmlEscape(generatedAt)}</p>
+        <p class="meta">Range: ${htmlEscape(exportScopeLabel)} &nbsp; | &nbsp; Currency: ${htmlEscape(settings.currency)} &nbsp; | &nbsp; Records: ${exportRows.length} &nbsp; | &nbsp; Generated: ${htmlEscape(generatedAt)}</p>
         <table><thead><tr>${exportTable.headers
           .map((header) => `<th>${htmlEscape(String(header))}</th>`)
           .join('')}</tr></thead><tbody>${exportRows
           .map(
             (row) =>
               `<tr>${exportTable.headers
-                .map((_, index) => `<td>${htmlEscape(String(row[index] ?? ''))}</td>`)
+                .map((_, index) => {
+                  const value = spreadsheetSafeText(String(row[index] ?? ''));
+                  return `<td>${htmlEscape(value)}</td>`;
+                })
                 .join('')}</tr>`
           )
           .join('')}</tbody></table>
@@ -2176,6 +2408,7 @@ function ReportsContent() {
         businessName: settings.businessName || 'TOVAPOS',
         title: reportTitle,
         rangeLabel: exportScopeLabel,
+        currency: settings.currency,
         generatedAt,
         headers: exportTable.headers,
         rows: exportRows,
@@ -2223,7 +2456,13 @@ function ReportsContent() {
                     </label>
                     <button
                       type="button"
-                      onClick={() => setReportRefreshToken((token) => token + 1)}
+                      onClick={() => {
+                        setServerReportsLoading(true);
+                        setServerMetricsLoading(true);
+                        setServerReportError(null);
+                        setServerMetricsError(null);
+                        setReportRefreshToken((token) => token + 1);
+                      }}
                       disabled={serverReportsLoading || cashierDetailLoading}
                       className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                     >
